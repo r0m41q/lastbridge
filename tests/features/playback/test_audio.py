@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from support.audio import (
     AUDIO,
@@ -107,6 +108,58 @@ def test_authenticated_stream_download_ranges_and_head(catalog_service):
         ]
         == []
     )
+
+
+def test_multiple_users_stream_different_recordings_concurrently(
+    catalog_service,
+):
+    client, app, _, keys = catalog_service
+    active = 0
+    maximum_active = 0
+
+    class Delayed(FakeAudio):
+        async def fetch(self, *args):
+            nonlocal active, maximum_active
+            active += 1
+            maximum_active = max(maximum_active, active)
+            try:
+                await asyncio.sleep(0.1)
+                return await super().fetch(*args)
+            finally:
+                active -= 1
+
+    fake = app.state.services.audio.provider = Delayed()
+    songs = search(catalog_service)["song"]
+    other = app.state.services.catalog.put("song", OTHER, songs[0])
+    params = {
+        "v": "1.16.1",
+        "c": "test",
+        "f": "json",
+    }
+    requests = (
+        params | {"apiKey": keys["admin"], "id": songs[0]["id"]},
+        params | {"apiKey": keys["alice"], "id": other["id"]},
+    )
+
+    async def stream_both():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as async_client:
+            return await asyncio.gather(
+                *(
+                    async_client.get("/rest/stream", params=query)
+                    for query in requests
+                )
+            )
+
+    responses = client.portal.call(stream_both)
+
+    assert [response.status_code for response in responses] == [200, 200]
+    assert all(response.content == AUDIO for response in responses)
+    assert maximum_active == 2
+    assert set(fake.calls) == {SOURCE, OTHER}
+    assert not app.state.services.audio.storage.leases
 
 
 @pytest.mark.parametrize("method", ["stream", "download"])
