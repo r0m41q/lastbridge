@@ -46,7 +46,7 @@ class FakeProvider:
         if self.fail:
             raise CatalogError()
         if payload["operation"] == "search":
-            return copy.deepcopy(
+            rows = copy.deepcopy(
                 {
                     "songs": [
                         SONG,
@@ -74,6 +74,14 @@ class FakeProvider:
                     ],
                 }
             )
+            # Same contract as the worker: short plain results are complete.
+            limit = payload.get("limit", 100)
+            rows["exhausted"] = [
+                kind
+                for kind in payload.get("kinds", [])
+                if len(rows.get(kind, [])) < limit
+            ]
+            return rows
         if payload["operation"] == "album":
             return copy.deepcopy(
                 {

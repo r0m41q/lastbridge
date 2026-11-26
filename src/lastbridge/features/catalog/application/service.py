@@ -101,16 +101,33 @@ class Catalog:
                 result.append({"id": "-1", "name": name, "albumCount": 0})
         return result
 
-    async def search(self, user_id, query, kinds):
+    async def search(self, user_id, query, kinds, depth=100, needed=None):
+        """Search the provider, reading `depth` rows per kind.
+
+        `needed` maps a kind to the last row position the caller will read
+        (offset + count); kinds missing from it need the full `depth`.
+        """
         key = (user_id, query, tuple(kinds))
         now = time.monotonic()
-        for expired in [k for k, v in self.searches.items() if v[0] <= now]:
+        for expired in [
+            k for k, v in self.searches.items() if v["expires"] <= now
+        ]:
             del self.searches[expired]
-        if key in self.searches:
+        snapshot = self.searches.get(key)
+        if snapshot and all(
+            (needed or {}).get(kind, depth) <= snapshot["depth"]
+            or kind in snapshot["exhausted"]
+            for kind in kinds
+        ):
             self.searches.move_to_end(key)
-            return self.searches[key][1]
+            return snapshot["result"]
         rows = await self.provider.fetch(
-            {"operation": "search", "query": query, "kinds": kinds}
+            {
+                "operation": "search",
+                "query": query,
+                "kinds": kinds,
+                "limit": depth,
+            }
         )
         result = {"artist": [], "album": [], "song": []}
         for plural, kind in (
@@ -130,7 +147,20 @@ class Catalog:
                         }
                     )
                     seen.add(document["id"])
-        self.searches[key] = (now + 60, result)
+        exhausted = rows.get("exhausted")
+        # A deeper lookup replaces a shallower snapshot of the same search.
+        self.searches[key] = {
+            "expires": now + 60,
+            "depth": depth,
+            # Missing or malformed: assume more rows exist (extra lookup).
+            "exhausted": frozenset(
+                kind
+                for kind in (exhausted if isinstance(exhausted, list) else [])
+                if kind in kinds
+            ),
+            "result": result,
+        }
+        self.searches.move_to_end(key)
         while len(self.searches) > 32:
             self.searches.popitem(last=False)
         return result

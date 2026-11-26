@@ -85,7 +85,10 @@ def execute(payload):
     music = YTMusic()
     operation = payload["operation"]
     if operation == "search":
-        return search(music, payload["query"], payload["kinds"])
+        limit = payload.get("limit", 100)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid search limit")
+        return search(music, payload["query"], payload["kinds"], limit)
     if operation == "album":
         return music.get_album(payload["source"])
     if operation == "artist":

@@ -1,9 +1,36 @@
 """Search lookups that finish only when a test opens their query's gate."""
 
 import asyncio
+import copy
 import time
 
-from support.catalog import FakeProvider
+from support.catalog import SONG, FakeProvider
+
+
+class PagedSearchProvider:
+    """Plain search rows read up to the payload's limit, like the worker."""
+
+    def __init__(self, songs, *, report_exhausted=True):
+        self.songs = [
+            SONG | {"videoId": f"track{i:06d}", "title": f"Track {i}"}
+            for i in range(songs)
+        ]
+        self.report_exhausted = report_exhausted
+        self.calls = []
+
+    async def fetch(self, payload):
+        self.calls.append(payload)
+        limit = payload.get("limit", 100)
+        available = {
+            kind: self.songs if kind == "songs" else []
+            for kind in payload["kinds"]
+        }
+        result = {k: copy.deepcopy(v[:limit]) for k, v in available.items()}
+        if self.report_exhausted:
+            result["exhausted"] = [
+                k for k, v in available.items() if len(v) < limit
+            ]
+        return result
 
 
 class GatedSearchProvider:

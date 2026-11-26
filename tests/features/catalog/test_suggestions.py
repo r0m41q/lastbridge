@@ -1,3 +1,4 @@
+import io
 import json
 
 import pytest
@@ -8,7 +9,7 @@ from lastbridge.features.catalog.adapters.youtube.suggestions import (
     recommendations,
     search,
 )
-from lastbridge.features.catalog.adapters.youtube.worker import execute
+from lastbridge.features.catalog.adapters.youtube.worker import execute, main
 
 
 def test_worker_prioritizes_entities_and_deduplicates_ids(monkeypatch):
@@ -132,6 +133,58 @@ def test_suggestion_and_result_limits():
         r["videoId"] for r in rows[100:105]
     ]
     assert sum(c[0] == "get_song" for c in music.calls) == 5
+
+
+def run_worker(monkeypatch, capsys, music, payload):
+    monkeypatch.setattr("ytmusicapi.YTMusic", lambda: music)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    # main() silences logging process-wide; keep that out of the test run.
+    monkeypatch.setattr("logging.disable", lambda level: None)
+    main()
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("given,used", [({}, 100), ({"limit": 20}, 20)])
+def test_worker_search_limit(monkeypatch, capsys, given, used):
+    music = SuggestionMusic()
+    payload = {"operation": "search", "query": "hotel", "kinds": ["songs"]}
+    result = run_worker(monkeypatch, capsys, music, payload | given)
+    assert result["data"]["songs"]
+    assert ("search", "hotel", "songs", used) in music.calls
+
+
+@pytest.mark.parametrize("limit", [0, 101, "20", True, None, 20.0])
+def test_worker_rejects_invalid_search_limit(monkeypatch, capsys, limit):
+    music = SuggestionMusic()
+    payload = {
+        "operation": "search",
+        "query": "hotel",
+        "kinds": ["songs"],
+        "limit": limit,
+    }
+    result = run_worker(monkeypatch, capsys, music, payload)
+    assert result == {"error": "Metadata provider unavailable"}
+    assert music.calls == []
+
+
+def test_exhausted_kinds_ignore_merged_suggestions():
+    albums = [
+        {"browseId": f"MPRE_album_{i:02d}", "title": f"Album {i}"}
+        for i in range(19)
+    ]
+    songs = [SONG | {"videoId": f"track{i:06d}"} for i in range(20)]
+    music = SuggestionMusic(
+        response(suggestion(kind="albums")),
+        {"songs": songs, "albums": albums, "artists": []},
+    )
+    result = search(music, "hotel", ["songs", "albums", "artists"], 20)
+    # The suggested album fills the page, yet the plain search was short.
+    assert len(result["albums"]) == 20
+    assert result["exhausted"] == ["albums", "artists"]
+    assert all(c[3] == 20 for c in music.calls if c[0] == "search")
+    assert search(music, "hotel", ["songs"])["exhausted"] == ["songs"]
+    full = SuggestionMusic(rows={"songs": songs * 5})
+    assert search(full, "hotel", ["songs"])["exhausted"] == []
 
 
 def test_feishin_paging_keeps_recommendations_first(

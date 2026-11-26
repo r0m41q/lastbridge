@@ -112,13 +112,16 @@ def recommendations(response):
     return result
 
 
-def search(music, query, kinds):
-    result = {
-        kind: music.search(query, filter=kind, limit=100)[:100]
-        for kind in kinds
+def search(music, query, kinds, limit=100):
+    plain = {
+        kind: music.search(query, filter=kind, limit=limit) for kind in kinds
     }
+    result = {kind: rows[:100] for kind, rows in plain.items()}
     if not kinds:
         return result
+    # ytmusicapi follows continuations until it has `limit` rows, so a short
+    # plain result is complete. Merged suggestions must not change this.
+    result["exhausted"] = [k for k in kinds if len(plain[k]) < limit]
     # ytmusicapi's public suggestion helper discards recommended entities.
     # Bound these optional calls; an unavailable dropdown must not erase the
     # regular results. The worker's overall deadline remains the outer bound.

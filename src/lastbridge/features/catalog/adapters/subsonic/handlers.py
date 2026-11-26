@@ -61,15 +61,19 @@ async def search(request, method, values, user):
         )
         for kind in ("artist", "album", "song")
     }
-    kinds = [
-        k + "s"
+    # Last row each kind reads; provider results stop at 100 per kind.
+    needed = {
+        k + "s": min(offset + count, 100)
         for k, (offset, count) in pages.items()
         if count and offset < 100
-    ]
+    }
+    kinds = list(needed)
+    # A first page needs one provider page per kind, not five.
+    depth = 20 if kinds and max(needed.values()) <= 20 else 100
     # Empty query is the user's synchronizable saved library. Search
     # metadata is public internally but must never populate that library.
     results = (
-        await catalog.search(user["id"], query, kinds)
+        await catalog.search(user["id"], query, kinds, depth, needed)
         if (query and kinds)
         else library.collection(user_id)
         if not query

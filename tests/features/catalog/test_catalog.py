@@ -17,7 +17,7 @@ from support.catalog import (
     get,
     search,
 )
-from support.search import settle
+from support.search import PagedSearchProvider, settle
 
 from lastbridge.features.catalog.adapters.youtube.provider import (
     MetadataProvider,
@@ -177,6 +177,48 @@ def test_search_paging_snapshot_and_zero_counts(catalog_service):
     for i in range(35):
         asyncio.run(app.state.services.catalog.search(i, "query", ["songs"]))
     assert len(app.state.services.catalog.searches) == 32
+
+
+@pytest.mark.parametrize("method", ["search2", "search3"])
+@pytest.mark.parametrize(
+    "params,limit",
+    [
+        # Navic: searchID3 defaults to 20 of each kind at offset 0.
+        ({"artistCount": 20, "albumCount": 20, "songCount": 20}, 20),
+        ({}, 20),
+        ({"songOffset": 20}, 100),
+        ({"artistCount": 0, "albumCount": 0, "songCount": 21}, 100),
+    ],
+)
+def test_search_reads_only_needed_provider_depth(
+    catalog_service, method, params, limit
+):
+    provider = catalog_service[2]
+    response = body(get(catalog_service, method, query="Daft", **params))
+    assert response["status"] == "ok"
+    assert [c["limit"] for c in provider.calls] == [limit]
+
+
+def test_search_pages_past_provider_cap_reuse_deep_snapshot(
+    catalog_service, monkeypatch
+):
+    provider = PagedSearchProvider(150)
+    monkeypatch.setattr(
+        catalog_service[1].state.services.catalog, "provider", provider
+    )
+    params = {"query": "Daft", "artistCount": 0, "albumCount": 0}
+    for offset in (0, 20, 40, 90, 90):
+        songs = body(
+            get(
+                catalog_service,
+                "search3",
+                songOffset=offset,
+                songCount=20,
+                **params,
+            )
+        )["searchResult3"]["song"]
+        assert len(songs) == (10 if offset == 90 else 20)
+    assert [c["limit"] for c in provider.calls] == [20, 100]
 
 
 @pytest.mark.parametrize(
