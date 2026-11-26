@@ -17,6 +17,7 @@ from support.catalog import (
     get,
     search,
 )
+from support.search import settle
 
 from lastbridge.features.catalog.adapters.youtube.provider import (
     MetadataProvider,
@@ -518,6 +519,67 @@ def test_cancelled_waiter_does_not_take_worker_slot(monkeypatch):
         provider.slots.release()
         provider.slots.release()
         assert provider.slots._value == 2
+
+    asyncio.run(run())
+
+
+def sleeping_worker(monkeypatch, processes):
+    original = asyncio.create_subprocess_exec
+
+    async def worker(*args, **kwargs):
+        process = await original(
+            sys.executable, "-c", "import time; time.sleep(30)", **kwargs
+        )
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", worker)
+
+
+def test_cancelled_worker_is_stopped_and_releases_slot(monkeypatch):
+    processes = []
+    sleeping_worker(monkeypatch, processes)
+
+    async def run():
+        provider = MetadataProvider()
+        lookup = asyncio.create_task(provider.fetch({"operation": "search"}))
+        assert await settle(lambda: processes)
+        lookup.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await lookup
+        assert processes[0].returncode is not None
+        assert provider.slots._value == 2
+
+    asyncio.run(run())
+
+
+def test_repeated_cancel_during_worker_cleanup_releases_slot(monkeypatch):
+    processes = []
+    sleeping_worker(monkeypatch, processes)
+
+    async def run():
+        provider = MetadataProvider()
+        draining = asyncio.Event()
+
+        async def stalled_drain():
+            # Cleanup drains the killed worker; hold it there until the
+            # lookup is cancelled a second time.
+            draining.set()
+            await asyncio.Event().wait()
+
+        lookup = asyncio.create_task(provider.fetch({"operation": "search"}))
+        assert await settle(lambda: processes)
+        process = processes[0]
+        drain = process.communicate
+        process.communicate = stalled_drain
+        lookup.cancel()
+        assert await settle(draining.is_set)
+        lookup.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await lookup
+        assert provider.slots._value == 2
+        await drain()
+        assert process.returncode is not None
 
     asyncio.run(run())
 

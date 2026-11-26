@@ -79,11 +79,15 @@ class MetadataProvider:
         except TimeoutError, ValueError, KeyError, OSError:
             raise CatalogError() from None
         finally:
-            if process is not None:
-                if process.returncode is None:
-                    with contextlib.suppress(ProcessLookupError):
-                        process.kill()
-                # Drain the killed worker's pipes; wait() alone can deadlock
-                # when unread stdout has paused the subprocess transport.
-                await process.communicate()
-            slots.release()
+            # A lookup can be cancelled again while draining; the slot must
+            # still be returned. asyncio reaps an undrained killed worker.
+            try:
+                if process is not None:
+                    if process.returncode is None:
+                        with contextlib.suppress(ProcessLookupError):
+                            process.kill()
+                    # Drain the killed worker's pipes; wait() alone can
+                    # deadlock when unread stdout has paused the transport.
+                    await process.communicate()
+            finally:
+                slots.release()
