@@ -2,8 +2,12 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from support.build_accounts import make_accounts
+from support.build_catalog import make_catalog
 from support.catalog import body, get
 from support.search import GatedSearchProvider, settle, wait_until
+
+from lastbridge.shared.errors import CatalogError
 
 
 def test_gated_provider_bounds_and_records_lookups():
@@ -40,6 +44,100 @@ def test_gated_provider_bounds_and_records_lookups():
         assert provider.running == 0 and provider.slots._value == 2
 
     asyncio.run(run())
+
+
+def shared_search(tmp_path, scenario):
+    """Run scenario(catalog, provider, lookup) against a gated provider."""
+
+    async def run():
+        provider = GatedSearchProvider()
+        catalog = make_catalog(make_accounts(tmp_path), provider)
+
+        def lookup(query="daft", user_id=1):
+            return asyncio.create_task(
+                catalog.search(user_id, query, ["songs"], 20, {"songs": 20})
+            )
+
+        try:
+            await scenario(catalog, provider, lookup)
+        finally:
+            provider.release_all()
+        assert await settle(lambda: provider.running == 0)
+        assert catalog.search_lookups == {}
+        assert provider.slots._value == 2
+
+    asyncio.run(run())
+
+
+def test_identical_concurrent_searches_share_one_lookup(tmp_path):
+    async def scenario(catalog, provider, lookup):
+        first, second = lookup(), lookup()
+        assert await settle(lambda: provider.started == ["daft"])
+        assert len(catalog.search_lookups) == 1
+        provider.release("daft")
+        results = await asyncio.gather(first, second)
+        assert results[0] == results[1] and results[0]["song"]
+        assert len(provider.calls) == 1
+
+    shared_search(tmp_path, scenario)
+
+
+def test_shared_lookup_outlives_one_cancelled_waiter(tmp_path):
+    async def scenario(catalog, provider, lookup):
+        leaving, staying = lookup(), lookup()
+        assert await settle(lambda: provider.started == ["daft"])
+        leaving.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await leaving
+        await asyncio.sleep(0.05)
+        assert provider.cancelled == [] and not staying.done()
+        provider.release("daft")
+        assert (await staying)["song"]
+        assert provider.finished == ["daft"] and len(provider.calls) == 1
+
+    shared_search(tmp_path, scenario)
+
+
+def test_lookup_is_cancelled_when_every_waiter_leaves(tmp_path):
+    async def scenario(catalog, provider, lookup):
+        waiters = [lookup(), lookup()]
+        assert await settle(lambda: provider.started == ["daft"])
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+        assert catalog.search_lookups == {}
+        assert await settle(lambda: provider.cancelled == ["daft"])
+        assert catalog.searches == {}
+
+    shared_search(tmp_path, scenario)
+
+
+def test_lookup_error_reaches_every_waiter_and_is_not_cached(tmp_path):
+    async def scenario(catalog, provider, lookup):
+        waiters = [lookup(), lookup()]
+        assert await settle(lambda: provider.started == ["daft"])
+        provider.fail("daft", CatalogError(0, "Metadata provider unavailable"))
+        for result in await asyncio.gather(*waiters, return_exceptions=True):
+            assert isinstance(result, CatalogError)
+            assert result.message == "Metadata provider unavailable"
+        assert catalog.search_lookups == {} and catalog.searches == {}
+        provider.errors.clear()
+        assert (await lookup())["song"]
+        assert len(provider.calls) == 2
+
+    shared_search(tmp_path, scenario)
+
+
+def test_identical_searches_of_different_users_do_not_share(tmp_path):
+    async def scenario(catalog, provider, lookup):
+        alice, bob = lookup(user_id=1), lookup(user_id=2)
+        assert await settle(lambda: len(provider.started) == 2)
+        assert len(catalog.search_lookups) == 2
+        provider.release("daft")
+        await asyncio.gather(alice, bob)
+        assert len(provider.calls) == 2
+
+    shared_search(tmp_path, scenario)
 
 
 @pytest.mark.xfail(

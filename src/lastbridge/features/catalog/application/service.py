@@ -28,6 +28,8 @@ class Catalog:
         self.documents = documents
         self.artwork_lookup = artwork_lookup
         self.searches = OrderedDict()
+        # Unfinished provider searches shared by identical requests.
+        self.search_lookups = {}
         self.extras = ArtistExtras(provider, documents, artist_metadata)
         self.artist_locks = WeakValueDictionary()
         self.artist_retries = OrderedDict()
@@ -121,14 +123,42 @@ class Catalog:
         ):
             self.searches.move_to_end(key)
             return snapshot["result"]
-        rows = await self.provider.fetch(
-            {
-                "operation": "search",
-                "query": query,
-                "kinds": kinds,
-                "limit": depth,
-            }
-        )
+        flight = (*key, depth)
+        lookup = self.search_lookups.get(flight)
+        if lookup is None:
+            lookup = self.search_lookups[flight] = {"waiters": 0}
+            lookup["task"] = asyncio.create_task(
+                self.search_lookup(flight, query, kinds, depth)
+            )
+        lookup["waiters"] += 1
+        try:
+            # Shielded: one waiter leaving must not cancel the others' lookup.
+            return await asyncio.shield(lookup["task"])
+        finally:
+            lookup["waiters"] -= 1
+            if not lookup["waiters"]:
+                # A task cancelled before its first step skips its finally.
+                if self.search_lookups.get(flight) is lookup:
+                    del self.search_lookups[flight]
+                lookup["task"].cancel()
+
+    async def search_lookup(self, flight, query, kinds, depth):
+        try:
+            rows = await self.provider.fetch(
+                {
+                    "operation": "search",
+                    "query": query,
+                    "kinds": kinds,
+                    "limit": depth,
+                }
+            )
+            return self.store_search(flight, kinds, depth, rows)
+        finally:
+            lookup = self.search_lookups.get(flight)
+            if lookup and lookup["task"] is asyncio.current_task():
+                del self.search_lookups[flight]
+
+    def store_search(self, flight, kinds, depth, rows):
         result = {"artist": [], "album": [], "song": []}
         for plural, kind in (
             ("artists", "artist"),
@@ -148,9 +178,10 @@ class Catalog:
                     )
                     seen.add(document["id"])
         exhausted = rows.get("exhausted")
+        key = flight[:-1]
         # A deeper lookup replaces a shallower snapshot of the same search.
         self.searches[key] = {
-            "expires": now + 60,
+            "expires": time.monotonic() + 60,
             "depth": depth,
             # Missing or malformed: assume more rows exist (extra lookup).
             "exhausted": frozenset(

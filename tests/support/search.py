@@ -38,6 +38,7 @@ class GatedSearchProvider:
         # Mirrors MetadataProvider's shared worker capacity.
         self.slots = asyncio.Semaphore(slots)
         self.gates = {}
+        self.errors = {}
         self.calls = []
         self.started = []
         self.cancelled = []
@@ -51,6 +52,11 @@ class GatedSearchProvider:
     def release(self, *queries):
         for query in queries:
             self.gate(query).set()
+
+    def fail(self, query, error):
+        """Release query's lookup with error instead of results."""
+        self.errors[query] = error
+        self.release(query)
 
     def release_all(self):
         self.release(*{call["query"] for call in self.calls})
@@ -69,6 +75,8 @@ class GatedSearchProvider:
                 raise
             finally:
                 self.running -= 1
+        if query in self.errors:
+            raise self.errors[query]
         self.finished.append(query)
         return await FakeProvider().fetch(payload)
 
