@@ -1,4 +1,4 @@
-"""Search lookups that finish only when a test opens their query's gate."""
+"""Provider lookups that finish only when a test opens their gate."""
 
 import asyncio
 import copy
@@ -34,11 +34,14 @@ class PagedSearchProvider:
 
 
 class GatedSearchProvider:
+    """Searches are gated by query; album and artist lookups by source."""
+
     def __init__(self, slots=2):
         # Mirrors MetadataProvider's shared worker capacity.
         self.slots = asyncio.Semaphore(slots)
         self.gates = {}
         self.errors = {}
+        self.single_errors = {}
         self.calls = []
         self.started = []
         self.cancelled = []
@@ -46,38 +49,51 @@ class GatedSearchProvider:
         self.running = 0
         self.peak = 0
 
-    def gate(self, query):
-        return self.gates.setdefault(query, asyncio.Event())
+    @staticmethod
+    def key(payload):
+        if payload["operation"] == "search":
+            return payload["query"]
+        return payload["source"]
 
-    def release(self, *queries):
-        for query in queries:
-            self.gate(query).set()
+    def gate(self, key):
+        return self.gates.setdefault(key, asyncio.Event())
 
-    def fail(self, query, error):
-        """Release query's lookup with error instead of results."""
-        self.errors[query] = error
-        self.release(query)
+    def release(self, *keys):
+        for key in keys:
+            self.gate(key).set()
+
+    def fail(self, key, error):
+        """Release key's lookups with error instead of results."""
+        self.errors[key] = error
+        self.release(key)
+
+    def fail_once(self, key, error):
+        """Release key's next lookup with error; later ones succeed."""
+        self.single_errors[key] = error
+        self.release(key)
 
     def release_all(self):
-        self.release(*{call["query"] for call in self.calls})
+        self.release(*{self.key(call) for call in self.calls})
 
     async def fetch(self, payload):
         self.calls.append(payload)
-        query = payload["query"]
+        key = self.key(payload)
         async with self.slots:
             self.running += 1
             self.peak = max(self.peak, self.running)
-            self.started.append(query)
+            self.started.append(key)
             try:
-                await self.gate(query).wait()
+                await self.gate(key).wait()
             except asyncio.CancelledError:
-                self.cancelled.append(query)
+                self.cancelled.append(key)
                 raise
             finally:
                 self.running -= 1
-        if query in self.errors:
-            raise self.errors[query]
-        self.finished.append(query)
+        if key in self.single_errors:
+            raise self.single_errors.pop(key)
+        if key in self.errors:
+            raise self.errors[key]
+        self.finished.append(key)
         return await FakeProvider().fetch(payload)
 
 
