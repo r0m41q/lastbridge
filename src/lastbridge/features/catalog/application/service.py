@@ -30,6 +30,8 @@ class Catalog:
         self.searches = OrderedDict()
         # Unfinished provider searches shared by identical requests.
         self.search_lookups = {}
+        # Per searcher: its current query and that query's waiting requests.
+        self.searchers = {}
         self.extras = ArtistExtras(provider, documents, artist_metadata)
         self.artist_locks = WeakValueDictionary()
         self.artist_retries = OrderedDict()
@@ -103,12 +105,43 @@ class Catalog:
                 result.append({"id": "-1", "name": name, "albumCount": 0})
         return result
 
-    async def search(self, user_id, query, kinds, depth=100, needed=None):
+    async def search(
+        self, user_id, query, kinds, depth=100, needed=None, searcher=None
+    ):
         """Search the provider, reading `depth` rows per kind.
 
         `needed` maps a kind to the last row position the caller will read
         (offset + count); kinds missing from it need the full `depth`.
+        `searcher` names a search-as-you-type client: its search for another
+        query supersedes its unfinished older searches, which then raise
+        CatalogError code 0. Internal callers leave it None.
         """
+        if searcher is None or not query:
+            return await self.read_search(user_id, query, kinds, depth, needed)
+        record = self.searchers.get(searcher)
+        if record is None or record["query"] != query:
+            for event in record["waiters"] if record else ():
+                event.set()
+            record = self.searchers[searcher] = {
+                "query": query,
+                "waiters": set(),
+            }
+        superseded = asyncio.Event()
+        record["waiters"].add(superseded)
+        try:
+            return await self.read_search(
+                user_id, query, kinds, depth, needed, superseded
+            )
+        finally:
+            waiters = record["waiters"]
+            waiters.discard(superseded)
+            # A superseded record was already replaced in the registry.
+            if not waiters and self.searchers.get(searcher) is record:
+                del self.searchers[searcher]
+
+    async def read_search(
+        self, user_id, query, kinds, depth, needed, superseded=None
+    ):
         key = (user_id, query, tuple(kinds))
         now = time.monotonic()
         for expired in [
@@ -131,10 +164,22 @@ class Catalog:
                 self.search_lookup(flight, query, kinds, depth)
             )
         lookup["waiters"] += 1
+        # Shielded: one waiter leaving must not cancel the others' lookup.
+        shared = asyncio.shield(lookup["task"])
+        stop = superseded and asyncio.create_task(superseded.wait())
         try:
-            # Shielded: one waiter leaving must not cancel the others' lookup.
-            return await asyncio.shield(lookup["task"])
+            if not stop:
+                return await shared
+            await asyncio.wait(
+                (shared, stop), return_when=asyncio.FIRST_COMPLETED
+            )
+            if shared.done():
+                return shared.result()
+            raise CatalogError(0, "Search superseded by a newer search")
         finally:
+            for future in (shared, stop):
+                if future:
+                    future.cancel()
             lookup["waiters"] -= 1
             if not lookup["waiters"]:
                 # A task cancelled before its first step skips its finally.

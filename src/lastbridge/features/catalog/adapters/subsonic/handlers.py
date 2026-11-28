@@ -72,8 +72,11 @@ async def search(request, method, values, user):
     depth = 20 if kinds and max(needed.values()) <= 20 else 100
     # Empty query is the user's synchronizable saved library. Search
     # metadata is public internally but must never populate that library.
+    # Search-as-you-type clients cancel stale calls; a newer query from the
+    # same user and client name supersedes their unfinished searches.
+    searcher = (user_id, values.get("c", ""))
     results = (
-        await catalog.search(user["id"], query, kinds, depth, needed)
+        await catalog.search(user_id, query, kinds, depth, needed, searcher)
         if (query and kinds)
         else library.collection(user_id)
         if not query
