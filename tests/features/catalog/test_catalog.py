@@ -626,6 +626,95 @@ def test_repeated_cancel_during_worker_cleanup_releases_slot(monkeypatch):
     asyncio.run(run())
 
 
+def record_started(monkeypatch, provider):
+    """Sources whose lookup reached a worker, in start order."""
+    started = []
+    exchange = provider.exchange
+
+    async def record(process, payload):
+        started.append(payload["source"])
+        return await exchange(process, payload)
+
+    monkeypatch.setattr(provider, "exchange", record)
+    return started
+
+
+def browse(provider, operation, source):
+    return asyncio.create_task(
+        provider.fetch({"operation": operation, "source": source})
+    )
+
+
+async def stop_all(provider, lookups, processes):
+    for lookup in lookups:
+        lookup.cancel()
+    await asyncio.gather(*lookups, return_exceptions=True)
+    assert all(process.returncode is not None for process in processes)
+    assert provider.slots._value == 2
+    assert provider.artist_slots._value == 2
+
+
+def test_artist_lookup_does_not_wait_for_album_lookups(monkeypatch):
+    processes = []
+    sleeping_worker(monkeypatch, processes)
+
+    async def run():
+        provider = MetadataProvider()
+        started = record_started(monkeypatch, provider)
+        lookups = [browse(provider, "album", s) for s in ("a1", "a2", "a3")]
+        assert await settle(lambda: started == ["a1", "a2"])
+        await asyncio.sleep(0.05)
+        assert started == ["a1", "a2"]
+
+        lookups.append(browse(provider, "artist", "r1"))
+        assert await settle(lambda: started == ["a1", "a2", "r1"])
+        await stop_all(provider, lookups, processes)
+
+    asyncio.run(run())
+
+
+def test_artist_capacity_is_bounded_and_not_used_by_albums(monkeypatch):
+    processes = []
+    sleeping_worker(monkeypatch, processes)
+
+    async def run():
+        provider = MetadataProvider()
+        started = record_started(monkeypatch, provider)
+        lookups = [browse(provider, "artist", s) for s in ("r1", "r2", "r3")]
+        assert await settle(lambda: started == ["r1", "r2"])
+        await asyncio.sleep(0.05)
+        assert started == ["r1", "r2"]
+
+        lookups.append(browse(provider, "album", "a1"))
+        assert await settle(lambda: started == ["r1", "r2", "a1"])
+
+        lookups[0].cancel()
+        assert await settle(lambda: started == ["r1", "r2", "a1", "r3"])
+        await stop_all(provider, lookups, processes)
+
+    asyncio.run(run())
+
+
+def test_artist_lookup_wait_counts_toward_deadline(monkeypatch):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError("No subprocess should be started")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", unexpected)
+
+    async def run():
+        provider = MetadataProvider(timeout=0.05)
+        await provider.artist_slots.acquire()
+        await provider.artist_slots.acquire()
+        with pytest.raises(CatalogError, match="busy"):
+            await provider.fetch({"operation": "artist", "source": "r3"})
+        provider.artist_slots.release()
+        provider.artist_slots.release()
+        assert provider.artist_slots._value == 2
+        assert provider.slots._value == 2
+
+    asyncio.run(run())
+
+
 def test_album_required_fields_and_created_date_survive_updates(
     catalog_service,
 ):

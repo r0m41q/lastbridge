@@ -14,6 +14,9 @@ class MetadataProvider:
         # Artist pages fan out into album requests. Reserve independent bounded
         # capacity for the foreground radio action so those cannot starve it.
         self.radio_slots = asyncio.Semaphore(2)
+        # The artist page's own release lookup must not queue behind that
+        # album and search fan-out either.
+        self.artist_slots = asyncio.Semaphore(2)
         self.playlist_slots = asyncio.Semaphore(1)
 
     async def exchange(self, process, payload):
@@ -40,13 +43,11 @@ class MetadataProvider:
             else self.timeout
         )
         deadline = loop.time() + timeout
-        slots = (
-            self.radio_slots
-            if payload.get("operation") == "radio"
-            else self.slots
-        )
-        if payload.get("operation") == "playlist":
-            slots = self.playlist_slots
+        slots = {
+            "radio": self.radio_slots,
+            "artist": self.artist_slots,
+            "playlist": self.playlist_slots,
+        }.get(payload.get("operation"), self.slots)
         try:
             await asyncio.wait_for(slots.acquire(), timeout=timeout)
         except TimeoutError:
