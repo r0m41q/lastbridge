@@ -27,7 +27,16 @@ EXTENSIONS = [
 # that another request still waits for continues for that request. Every
 # other method, including all state changes, runs to completion.
 CANCEL_ON_DISCONNECT = frozenset(
-    {"getArtist", "getAlbum", "getMusicDirectory"}
+    {
+        "getArtist",
+        "getAlbum",
+        "getMusicDirectory",
+        "getTopSongs",
+        "getArtistInfo",
+        "getArtistInfo2",
+        "search2",
+        "search3",
+    }
 )
 
 
