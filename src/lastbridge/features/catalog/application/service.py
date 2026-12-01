@@ -33,7 +33,8 @@ class Catalog:
         # Per searcher: its current query and that query's waiting requests.
         self.searchers = {}
         self.extras = ArtistExtras(provider, documents, artist_metadata)
-        self.artist_locks = WeakValueDictionary()
+        # One provider lookup per (kind, id) at a time; waiters reuse it.
+        self.detail_locks = WeakValueDictionary()
         self.artist_retries = OrderedDict()
 
     def read(self, item_id, kind=None):
@@ -258,33 +259,39 @@ class Catalog:
         return self.documents.radio(rows)
 
     async def detail(self, item_id, kind):
-        if kind == "artist":
-            lock = self.artist_locks.setdefault(item_id, asyncio.Lock())
-            async with lock:
+        if kind == "song":
+            return self.read(item_id, kind)["document"]
+        lock = self.detail_locks.setdefault((kind, item_id), asyncio.Lock())
+        async with lock:
+            if kind == "artist":
                 return await self.artist_detail(item_id)
-        stored = self.read(item_id, kind)
-        document = stored["document"]
-        if kind == "song" or stored["complete"]:
-            return document
+            return await self.album_detail(item_id)
+
+    async def album_detail(self, item_id):
+        # Read under the album's lock: a waiter finds the tracks stored by
+        # the lookup it waited for. A failed or cancelled lookup stores
+        # nothing, so the next waiter runs its own.
+        stored = self.read(item_id, "album")
+        if stored["complete"]:
+            return stored["document"]
         row = await self.provider.fetch(
-            {"operation": kind, "source": stored["source"]}
+            {"operation": "album", "source": stored["source"]}
         )
-        if kind == "album":
-            row["browseId"] = stored["source"]
-            album = self.album(row)
-            if not album:
-                raise CatalogError(70, "Album unavailable")
-            songs = []
-            for i, track in enumerate(row.get("tracks", [])[:1000], 1):
-                if song := self.song(track, album, i):
-                    songs.append(song)
-            document = album | {
-                "song": songs,
-                "songCount": len(songs),
-                "duration": sum(s.get("duration", 0) for s in songs),
-            }
+        row["browseId"] = stored["source"]
+        album = self.album(row)
+        if not album:
+            raise CatalogError(70, "Album unavailable")
+        songs = []
+        for i, track in enumerate(row.get("tracks", [])[:1000], 1):
+            if song := self.song(track, album, i):
+                songs.append(song)
+        document = album | {
+            "song": songs,
+            "songCount": len(songs),
+            "duration": sum(s.get("duration", 0) for s in songs),
+        }
         return self.put(
-            kind, stored["source"], document, thumbnail(row), complete=True
+            "album", stored["source"], document, thumbnail(row), complete=True
         )
 
     async def artist_detail(self, item_id):
