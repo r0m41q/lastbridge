@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+METABRAINZ_VALUE = re.compile(r"[\x21-\x7e]{1,255}\Z")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -32,6 +34,10 @@ class Settings(BaseSettings):
     mix_inactive_days: int = Field(default=7, ge=1, le=3650)
     lastfm_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     lastfm_api_secret: SecretStr = Field(default=SecretStr(""), repr=False)
+    metabrainz_client_id: str = ""
+    metabrainz_client_secret: SecretStr = Field(
+        default=SecretStr(""), repr=False
+    )
     jellyfin_scan_url: str = ""
     jellyfin_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
 
@@ -51,6 +57,36 @@ class Settings(BaseSettings):
             self.lastfm_api_secret.get_secret_value()
         ):
             raise ValueError("Set both Last.fm API key and API secret")
+        return self
+
+    @field_validator("metabrainz_client_id")
+    @classmethod
+    def validate_metabrainz_client_id(cls, value: str) -> str:
+        if value and not METABRAINZ_VALUE.fullmatch(value):
+            raise ValueError(
+                "MetaBrainz client ID must be printable ASCII without spaces"
+            )
+        return value
+
+    @field_validator("metabrainz_client_secret")
+    @classmethod
+    def validate_metabrainz_client_secret(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if raw and not METABRAINZ_VALUE.fullmatch(raw):
+            raise ValueError(
+                "MetaBrainz client secret must be printable ASCII without "
+                "spaces"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def validate_metabrainz_pair(self):
+        if bool(self.metabrainz_client_id) != bool(
+            self.metabrainz_client_secret.get_secret_value()
+        ):
+            raise ValueError(
+                "Set both MetaBrainz client ID and client secret together"
+            )
         return self
 
     @field_validator("jellyfin_scan_url")

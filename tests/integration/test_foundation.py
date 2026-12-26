@@ -81,6 +81,67 @@ def test_jellyfin_scan_configuration_requires_url_and_key() -> None:
     assert settings.jellyfin_scan_url.endswith("/Library/Refresh")
 
 
+def test_metabrainz_settings_are_optional() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.metabrainz_client_id == ""
+    assert settings.metabrainz_client_secret.get_secret_value() == ""
+
+
+@pytest.mark.parametrize(
+    "client_id,secret",
+    [("test-client-id", ""), ("", "test-client-secret-value")],
+)
+def test_metabrainz_settings_must_be_set_together(
+    client_id: str, secret: str
+) -> None:
+    with pytest.raises(ValidationError) as error:
+        Settings(
+            _env_file=None,
+            metabrainz_client_id=client_id,
+            metabrainz_client_secret=secret,
+        )
+    message = str(error.value)
+    assert "MetaBrainz client ID and client secret together" in message
+    for value in (client_id, secret):
+        if value:
+            assert value not in message
+
+
+@pytest.mark.parametrize(
+    "client_id,secret",
+    [
+        ("test client id", "test-client-secret-value"),
+        ("test-client-id", "test client secret value"),
+        ("x" * 256, "test-client-secret-value"),
+    ],
+)
+def test_invalid_metabrainz_settings_are_rejected_safely(
+    client_id: str, secret: str
+) -> None:
+    with pytest.raises(ValidationError) as error:
+        Settings(
+            _env_file=None,
+            metabrainz_client_id=client_id,
+            metabrainz_client_secret=secret,
+        )
+    assert secret not in str(error.value)
+    assert client_id not in str(error.value)
+
+
+def test_metabrainz_secret_is_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "test-client-secret-value"
+    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
+    settings = Settings(_env_file=None)
+    assert settings.metabrainz_client_id == "test-client-id"
+    assert settings.metabrainz_client_secret.get_secret_value() == secret
+    assert secret not in repr(settings)
+    assert secret not in str(settings)
+    assert secret not in settings.model_dump_json()
+
+
 def test_invalid_config_does_not_log_input(tmp_path: Path) -> None:
     environment = os.environ | {
         "LASTBRIDGE_PORT": "credential-like-test-value"

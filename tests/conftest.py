@@ -13,4 +13,6 @@ pytest_plugins = (
     "support.imports",
     "support.corrections",
     "support.enrichment",
+    "support.listenbrainz",
+    "support.metabrainz",
 )
