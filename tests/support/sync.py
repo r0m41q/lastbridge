@@ -35,8 +35,9 @@ def loves(tracks, pages=1):
 
 
 @pytest.fixture
-def sync_service(tmp_path, monkeypatch, fake_listenbrainz):
-    """admin and alice, linked to ListenBrainz as admin-lb and alice-lb.
+def sync_service(tmp_path, monkeypatch, fake_listenbrainz, fake_metabrainz):
+    """admin and alice, linked to ListenBrainz as admin-lb and alice-lb,
+    with MetaBrainz configured.
 
     Their Last.fm links (admin-fm, alice-fm) remain for the features that
     have not moved to ListenBrainz yet.
@@ -54,6 +55,7 @@ def sync_service(tmp_path, monkeypatch, fake_listenbrainz):
             lastfm_api_key="1" * 32,
             lastfm_api_secret="2" * 32,
         ),
+        metabrainz=fake_metabrainz,
         listenbrainz=fake_listenbrainz,
     )
     with TestClient(app) as client:

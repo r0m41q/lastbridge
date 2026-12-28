@@ -16,14 +16,13 @@ from lastbridge.features.listen_sync.application.ports import (
     LibraryAccess,
     ListenAuth,
     ListenProvider,
-    SecretCipher,
-    SyncProvider,
     SyncStore,
 )
 from lastbridge.features.listen_sync.application.reporting import (
     prepare_report,
 )
 from lastbridge.features.listen_sync.application.worker import run
+from lastbridge.features.listen_sync.domain.checks import unidentified
 
 
 class ListenSync:
@@ -32,19 +31,16 @@ class ListenSync:
         repository: SyncStore,
         catalog: CatalogAccess,
         library: LibraryAccess,
-        remote: SyncProvider,
-        cipher: SecretCipher,
         listens: ListenProvider,
         auth: ListenAuth,
         *,
         inactive_ttl: float = 7 * DAY,
         clock=time.time,
     ):
-        self.repository, self.catalog, self.library, self.remote = (
+        self.repository, self.catalog, self.library = (
             repository,
             catalog,
             library,
-            remote,
         )
         self.listens, self.auth = listens, auth
         self.checks = ListenCheck(
@@ -85,6 +81,12 @@ class ListenSync:
 
     def loves(self, user_id):
         return self.repository.love_reports(user_id)
+
+    def report_counts(self, user_id):
+        return self.repository.report_counts(user_id)
+
+    def unidentified(self, user_id):
+        return unidentified(*self.repository.unidentified(user_id))
 
     async def start(self):
         for user in self.repository.startup():

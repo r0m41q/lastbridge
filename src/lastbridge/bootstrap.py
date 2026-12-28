@@ -418,8 +418,6 @@ async def bootstrap(
             SyncRepository(database),
             catalog,
             library,
-            LastfmSession(lastfm, client),
-            credentials,
             listenbrainz,
             listen_auth,
             inactive_ttl=config.mix_inactive_days * 86400,

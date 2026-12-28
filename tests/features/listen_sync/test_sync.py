@@ -257,7 +257,7 @@ def test_finished_song_reaches_listenbrainz_as_one_listen(sync_service):
         ("admin-lb", "sent")
     ]
     login(client)
-    view = client.get("/lastfm/sync").text
+    view = client.get("/listenbrainz/sync").text
     assert "admin-lb" in view and "sent:" in view
 
 
@@ -395,7 +395,7 @@ def test_unreachable_listenbrainz_backs_off_up_to_an_hour(
 
 
 def test_report_waits_while_its_token_cannot_be_renewed(
-    sync_service, fake_listenbrainz
+    sync_service, fake_listenbrainz, fake_metabrainz
 ):
     service = sync_service
     app = service[1]
@@ -409,8 +409,10 @@ def test_report_waits_while_its_token_cannot_be_renewed(
             (expired, uid(service)),
         )
     report(service)
-    # MetaBrainz is not configured here, so the renewal is refused.
+    # MetaBrainz is down, so the renewal waits.
+    fake_metabrainz.respond("refresh", ListenError("pending", 503))
     deliver(service)
+    assert fake_metabrainz.calls == [("refresh", "old-refresh")]
     assert rows(service)[0]["state"] == "pending"
     assert not fake_listenbrainz.methods("submit_listen")
     user = app.state.services.accounts.user("admin")
@@ -725,23 +727,20 @@ def test_sync_browser_controls_are_private_escaped_and_csrf_protected(
     service = sync_service
     client, app, _, _ = service
     report(service)
-    assert (
-        client.get("/lastfm/sync", follow_redirects=False).status_code == 303
-    )
+    response = client.get("/listenbrainz/sync", follow_redirects=False)
+    assert response.status_code == 303
     login(client, "alice")
-    assert "Instant Crush" not in client.get("/lastfm/sync").text
+    assert "Instant Crush" not in client.get("/listenbrainz/sync").text
     login(client)
-    view = client.get("/lastfm/sync")
+    view = client.get("/listenbrainz/sync")
     assert "Instant Crush &lt;studio&gt;" in view.text
     assert "admin-session" not in view.text and "1" * 32 not in view.text
     assert "admin-access" not in view.text
-    assert (
-        client.post("/lastfm/sync/pause", data={"csrf": "bad"}).status_code
-        == 403
-    )
+    response = client.post("/listenbrainz/sync/pause", data={"csrf": "bad"})
+    assert response.status_code == 403
     assert (
         client.post(
-            "/lastfm/sync/pause", data={"csrf": csrf(view)}
+            "/listenbrainz/sync/pause", data={"csrf": csrf(view)}
         ).status_code
         == 200
     )

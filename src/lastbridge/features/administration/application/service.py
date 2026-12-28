@@ -84,7 +84,7 @@ class Administration:
             self.downloads(user_id)
         elif action in ("mixes", "resume", "retry-matches", "retry-scrobbles"):
             if user["link_status"] != "linked":
-                raise ValueError("The user must relink Last.fm first.")
+                raise ValueError("The user must relink ListenBrainz first.")
             if action == "mixes":
                 self.mixes(user_id)
             else:

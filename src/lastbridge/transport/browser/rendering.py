@@ -28,7 +28,7 @@ NAV = (
     ("/library", "Saved library", "library"),
     ("/playlists", "Playlists", "list"),
     ("/radio", "Radio", "radio"),
-    ("/lastfm/sync", "Last.fm sync", "sync"),
+    ("/listenbrainz/sync", "ListenBrainz sync", "sync"),
 )
 environment = Environment(
     loader=ChoiceLoader(

@@ -72,6 +72,21 @@ def test_love_review_follows_a_listenbrainz_name_with_accents(
     assert services.corrections.report(user_id(service), "love", key)
 
 
+def test_love_review_pages_lead_back_to_the_listenbrainz_sync_page(
+    correction_service,
+):
+    service, _, _ = correction_service
+    key = import_love(service)
+    browser(service)
+    for path in (
+        "/library/recordings/loves",
+        "/library/recordings/love/" + key,
+    ):
+        text = service[0].get(path).text
+        assert 'href="/listenbrainz/sync" aria-current="page"' in text
+        assert '<a href="/listenbrainz/sync">Back</a>' in text
+
+
 def test_skip_fences_an_in_flight_automatic_love(correction_service):
     service, original, _ = correction_service
     key = import_love(service)

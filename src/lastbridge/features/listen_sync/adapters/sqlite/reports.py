@@ -193,6 +193,7 @@ class ReportRepository:
 
     def snapshot(self, user_id):
         with self.database.connection() as connection:
+            target = self.target(connection, user_id)
             job = connection.execute(
                 "SELECT * FROM love_imports WHERE user_id=?", (user_id,)
             ).fetchone()
@@ -218,16 +219,55 @@ class ReportRepository:
                         (user_id, job["target"]),
                     )
                 ]
+            # Reports of earlier accounts are play history only.
             reports = [
                 dict(r)
                 for r in connection.execute(
                     "SELECT id,target,title,timestamp,state,error,attempts "
-                    "FROM scrobbles WHERE user_id=? "
+                    "FROM scrobbles WHERE user_id=? AND target=? "
                     "ORDER BY id DESC LIMIT 100",
-                    (user_id,),
+                    (user_id, target),
                 )
             ]
         return dict(job) if job else None, counts, items, reports
+
+    def report_counts(self, user_id):
+        """The linked account's reports by state."""
+        with self.database.connection() as connection:
+            return dict(
+                connection.execute(
+                    "SELECT state,count(*) FROM scrobbles "
+                    "WHERE user_id=? AND target=? GROUP BY state",
+                    (user_id, self.target(connection, user_id)),
+                ).fetchall()
+            )
+
+    def unidentified(self, user_id):
+        """Checked songs with a listen ID and no recording, and the sent
+        plays of each spelling."""
+        with self.database.connection() as connection:
+            target = self.target(connection, user_id)
+            recordings = [
+                dict(row)
+                for row in connection.execute(
+                    "SELECT recording_key,artist,title,listened_at "
+                    "FROM listen_recordings WHERE user_id=? AND target=? "
+                    "AND recording_msid IS NOT NULL "
+                    "AND recording_mbid IS NULL",
+                    (user_id, target),
+                )
+            ]
+            plays = [
+                dict(row)
+                for row in connection.execute(
+                    "SELECT artist,title,count(*) AS plays,"
+                    "MAX(timestamp) AS latest FROM scrobbles "
+                    "WHERE user_id=? AND target=? AND state='sent' "
+                    "GROUP BY artist,title",
+                    (user_id, target),
+                )
+            ]
+        return recordings, plays
 
     def startup(self):
         with self.database.transaction() as connection:

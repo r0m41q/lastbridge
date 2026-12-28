@@ -150,14 +150,19 @@ class LoveRepository:
             )
 
     def love_reports(self, user_id):
+        """The linked account's latest love changes."""
         with self.database.connection() as connection:
+            user = connection.execute(
+                "SELECT listenbrainz_name FROM users WHERE id=?", (user_id,)
+            ).fetchone()
+            target = (user[0] or "").casefold() if user else ""
             return [
                 dict(row)
                 for row in connection.execute(
                     "SELECT target,artist,title,enabled,state,attempts,error,"
                     "sent_msid IS NOT NULL AS by_listen "
-                    "FROM love_outbox WHERE user_id=? "
+                    "FROM love_outbox WHERE user_id=? AND target=? "
                     "ORDER BY updated DESC,id DESC LIMIT 100",
-                    (user_id,),
+                    (user_id, target),
                 )
             ]

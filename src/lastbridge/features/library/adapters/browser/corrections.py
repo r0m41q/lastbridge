@@ -39,7 +39,7 @@ async def love_queue(request: Request):
         return JSONResponse(model)
     return render(
         "library/recording.html",
-        Page("Review loved tracks", "/lastfm/sync", "dashboard"),
+        Page("Review loved tracks", "/listenbrainz/sync", "dashboard"),
         user=user,
         review=model,
     )
@@ -78,7 +78,7 @@ async def recording_page(request: Request, kind: str, key: str):
         "library/recording.html",
         Page(
             "Choose recording",
-            "/lastfm/sync" if kind == "love" else "/library",
+            "/listenbrainz/sync" if kind == "love" else "/library",
             "dashboard",
         ),
         user=user,

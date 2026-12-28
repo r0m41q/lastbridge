@@ -1,5 +1,6 @@
 """Resource ownership survives startup failures and supports explicit fakes."""
 
+import asyncio
 import importlib
 
 import pytest
@@ -12,6 +13,7 @@ from support.catalog import FakeProvider
 from lastbridge.app import create_app
 from lastbridge.bootstrap import Providers
 from lastbridge.config import Settings
+from lastbridge.providers.listenbrainz.client import ListenBrainz
 
 bootstrap_module = importlib.import_module("lastbridge.bootstrap")
 
@@ -128,6 +130,38 @@ def test_injected_providers_and_explicit_worker_control(tmp_path):
         services.audio.storage.closed and services.audio.storage.owner.closed
     )
     assert services.http_client.is_closed
+
+
+def test_listen_sync_runs_its_jobs_through_the_listenbrainz_client(
+    tmp_path, monkeypatch
+):
+    started = []
+    original_loop = bootstrap_module.ListenSync.loop
+
+    async def loop(sync, operation):
+        started.append(operation.__name__)
+        await original_loop(sync, operation)
+
+    monkeypatch.setattr(bootstrap_module.ListenSync, "loop", loop)
+    app = create_app(Settings(_env_file=None, data_dir=tmp_path))
+    with TestClient(app) as client:
+        services = app.state.services
+        sync = services.sync
+        assert isinstance(sync.listens, ListenBrainz)
+        assert sync.listens.client is services.http_client
+        assert sync.listens.priority == "background"
+        assert sync.checks.listens is sync.listens
+        assert sync.delivery.listens is sync.listens
+        assert sync.love_delivery.listens is sync.listens
+        assert sync.imports.listens is sync.listens
+        assert sync.auth is services.listen_auth
+        client.portal.call(asyncio.sleep, 0)
+        assert sorted(started) == [
+            "check_one",
+            "deliver_one",
+            "import_one",
+            "love_one",
+        ]
 
 
 @pytest.mark.parametrize("stage", ["library", "mixes"])

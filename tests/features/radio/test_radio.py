@@ -6,7 +6,6 @@ from xml.etree.ElementTree import fromstring
 
 import httpx
 import pytest
-from support import sync as sync_support
 from support.accounts import csrf, drop_playlist_tables, login
 from support.build_accounts import make_accounts
 from support.build_radio import make_radio
@@ -387,7 +386,7 @@ def test_listening_session_seek_save_replay_and_scrobble(radio_service):
     async def lyrics():
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(
-                lambda request: httpx.Response(
+                lambda _: httpx.Response(
                     200,
                     json={
                         "artistName": next_song["artist"],
@@ -424,18 +423,8 @@ def test_listening_session_seek_save_replay_and_scrobble(radio_service):
         )
     assert len(rows(service, "scrobbles")) == 1
 
-    async def deliver():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(
-                lambda request: httpx.Response(
-                    200, json=sync_support.accepted()
-                )
-            )
-        ) as upstream:
-            app.state.services.sync.remote.client = upstream
-            assert await app.state.services.sync.deliver_one()
-
-    run(service, deliver)
+    # The report goes to the fake ListenBrainz.
+    assert run(service, app.state.services.sync.deliver_one)
     assert rows(service, "scrobbles")[0]["state"] == "sent"
     assert next_song["id"] not in {s["id"] for s in selected(request(service))}
     assert not app.state.services.library.stars(uid(service, "alice"))

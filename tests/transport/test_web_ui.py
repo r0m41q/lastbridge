@@ -79,7 +79,7 @@ def test_navigation_is_authenticated_and_admin_form_is_role_scoped(
         "/library",
         "/playlists",
         "/radio",
-        "/lastfm/sync",
+        "/listenbrainz/sync",
     ],
 )
 def test_pages_have_accessible_structure_and_current_navigation(

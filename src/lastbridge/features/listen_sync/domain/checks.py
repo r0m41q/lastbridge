@@ -69,6 +69,40 @@ def select(plays, recordings, new=NEW_PER_RUN, rechecks=RECHECKS_PER_RUN):
     return fresh, [latest[row["recording_key"]] for row in unidentified]
 
 
+def unidentified(recordings, plays):
+    """The songs ListenBrainz could not identify, latest play first.
+
+    `recordings` are the checked songs with a listen ID and no recording.
+    `plays` count the sent plays of each spelling, with the latest play
+    time; spellings of one song add up.
+    """
+    totals = {}
+    for play in plays:
+        key = recording_key(play["artist"], play["title"])
+        count, latest = totals.get(key, (0, 0))
+        totals[key] = (count + play["plays"], max(latest, play["latest"]))
+    songs = []
+    for row in recordings:
+        count, latest = totals.get(row["recording_key"], (0, 0))
+        songs.append(
+            {
+                "artist": row["artist"],
+                "title": row["title"],
+                "plays": count,
+                "latest": max(latest, row["listened_at"]),
+                "listened_at": row["listened_at"],
+            }
+        )
+    songs.sort(
+        key=lambda song: (
+            -song["latest"],
+            song["artist"].casefold(),
+            song["title"].casefold(),
+        )
+    )
+    return songs
+
+
 def match(listens, play):
     """The listen of this play: the same time and casefolded title."""
     title = play["title"].strip().casefold()

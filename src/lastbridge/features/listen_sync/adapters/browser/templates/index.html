@@ -4,7 +4,8 @@
   <div class="dashboard">
     <section class="panel">
       <h2>Song likes</h2>
-      <p>Song likes and unlikes in your Subsonic client update your linked Last.fm account. Delivery runs in the background and retries temporary failures. Album and artist hearts stay local. Pausing loved-track imports does not pause these changes.</p>
+      <p>Song likes and unlikes in your Subsonic client update your linked ListenBrainz account. Delivery runs in the background and retries temporary failures. Album and artist hearts stay local. Pausing loved-track imports does not pause these changes.</p>
+      <p>When ListenBrainz cannot identify a song, its like goes to your listen of that song and is shown as sent to an unidentified track. A song with no play on ListenBrainz yet waits for its first play.</p>
       <p>Latest 100 song changes:</p>
       <div class="table-scroll">
         <table>
@@ -20,17 +21,17 @@
               <td>{{ love.artist }} — {{ love.title }}</td>
               <td>{{ love.target }}</td>
               <td>{{ 'Love' if love.enabled else 'Unlove' }}</td>
-              <td>{{ love.state }}: {{ love.error or '' }}</td>
+              <td>{{ 'sent to an unidentified track' if love.by_listen and love.state == 'sent' else love.state }}: {{ love.error or '' }}</td>
               <td>{{ love.attempts }}</td>
             </tr>
           {% endfor %}
         </table>
       </div>
-      {{ action('/lastfm/sync/retry-loves', user.csrf, 'Retry song changes for my linked account') }}
+      {{ action('/listenbrainz/sync/retry-loves', user.csrf, 'Retry song changes for my linked account') }}
     </section>
     <section class="panel">
       {% if user.link_status != 'linked' %}
-        <p>Relink Last.fm on your account page to resume delivery.</p>
+        <p>Relink ListenBrainz on your account page to resume delivery.</p>
       {% endif %}
       <h2>Loved-track import</h2>
       <p>Starts automatically after linking. Confident matches become favorites and queue permanent downloads. Local unlikes stay removed on refresh. Pausing stops new import work; downloads already queued can finish. Reload for progress.</p>
@@ -47,18 +48,50 @@
           {% endfor %}
         </ul>
         {% for name, label in import_actions %}
-          {{ action('/lastfm/sync/' ~ name, user.csrf, label) }}
+          {{ action('/listenbrainz/sync/' ~ name, user.csrf, label) }}
         {% endfor %}
         <p><a href="/library/recordings/loves">Review unmatched and skipped tracks</a></p>
         <p>Local unlikes stay removed and cannot be restored from recording review.</p>
       {% else %}
-        <p>No import queued. Link Last.fm to start.</p>
+        <p>No import queued. Link ListenBrainz to start.</p>
       {% endif %}
     </section>
     <section class="panel">
+      <h2>Songs ListenBrainz could not identify</h2>
+      <p>ListenBrainz could not match the latest checked play of these songs to a MusicBrainz recording, so their likes go to your listen instead. Open a play on ListenBrainz, choose “Link with MusicBrainz”, then select Check now. Plays are checked every six hours.</p>
+      {% if unidentified %}
+        <div class="table-scroll">
+          <table>
+            <tr>
+              <th scope="col">Track</th>
+              <th scope="col">Plays sent</th>
+              <th scope="col">Latest play</th>
+              <th scope="col">On ListenBrainz</th>
+            </tr>
+            {% for song in unidentified %}
+              <tr>
+                <td>{{ song.artist }} — {{ song.title }}</td>
+                <td>{{ song.plays }}</td>
+                <td>{{ song.played }}</td>
+                <td><a href="{{ song.link }}" rel="noreferrer">Open play</a></td>
+              </tr>
+            {% endfor %}
+          </table>
+        </div>
+      {% else %}
+        <p>No unidentified songs.</p>
+      {% endif %}
+      {{ action('/listenbrainz/sync/check-now', user.csrf, 'Check now') }}
+    </section>
+    <section class="panel">
       <h2>Scrobbles</h2>
-      <p>Only completed-play reports count. Streaming and downloading do not count. Configure your client to submit after half the track or four minutes. Avoid enabling another Last.fm scrobbler for the same playback.</p>
-      <p>Uncertain means Last.fm may already have accepted a report. Automatic retries stop for these reports. Check your Last.fm history before retrying; a manual retry may create a duplicate.</p>
+      <p>Only completed-play reports count. Streaming and downloading do not count. Configure your client to submit after half the track or four minutes. Avoid sending the same playback to ListenBrainz from another scrobbler.</p>
+      <p>Uncertain means ListenBrainz may already have accepted a report. Automatic retries stop for these reports. Check your ListenBrainz listens before retrying; a manual retry may create a duplicate.</p>
+      <ul>
+        {% for label, count in report_counts %}
+          <li>{{ label }}: {{ count }}</li>
+        {% endfor %}
+      </ul>
       <p>Latest 100 reports:</p>
       <div class="table-scroll">
         <table>
@@ -100,8 +133,8 @@
           {% endfor %}
         </table>
       </div>
-      {{ action('/lastfm/sync/retry-scrobbles', user.csrf, 'Retry failed or blocked reports for my linked account') }}
-  {{ action('/lastfm/sync/retry-uncertain', user.csrf, 'Retry uncertain reports — may duplicate Last.fm history') }}
+      {{ action('/listenbrainz/sync/retry-scrobbles', user.csrf, 'Retry failed or blocked reports for my linked account') }}
+  {{ action('/listenbrainz/sync/retry-uncertain', user.csrf, 'Retry uncertain reports — may duplicate ListenBrainz listens') }}
     </section>
   </div>
 {% endblock %}

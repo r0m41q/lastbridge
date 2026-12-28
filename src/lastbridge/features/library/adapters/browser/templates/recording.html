@@ -6,6 +6,6 @@
     {% if review.kind == 'love' %}<p>Skipped tracks stay loved on Last.fm. Restore them here whenever you want to choose a recording.</p>
     {% else %}<p>Your recording choice applies to your library, playlists and downloads. Other users keep their recordings.</p>{% endif %}
     {{ recording_review(review, user) }}
-    <a href="{{ '/lastfm/sync' if review.kind == 'love' else '/library' }}">Back</a>
+    <a href="{{ '/listenbrainz/sync' if review.kind == 'love' else '/library' }}">Back</a>
   </div>
 {% endblock %}

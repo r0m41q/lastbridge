@@ -242,7 +242,10 @@ def test_mix_retry_pause_resume_and_unlinked_rejection(sync_service):
     assert app.state.services.mixes.status(2)["requested"] > 0
     assert client.post("/admin/users/2/mixes", data=values).status_code == 409
     app.state.services.accounts.mark_relink(2)
-    assert client.post("/admin/users/2/resume", data=values).status_code == 409
+    for action in ("mixes", "resume", "retry-matches", "retry-scrobbles"):
+        response = client.post(f"/admin/users/2/{action}", data=values)
+        assert response.status_code == 409
+        assert "The user must relink ListenBrainz first." in response.text
     assert (
         client.post("/admin/users/999/downloads", data=values).status_code
         == 409

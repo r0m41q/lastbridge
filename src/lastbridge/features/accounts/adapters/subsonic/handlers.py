@@ -22,9 +22,9 @@ async def user(request, method, values, user):
             "username": name,
             "folder": [1],
             "scrobblingEnabled": bool(
-                services(request).lastfm.configured
+                services(request).metabrainz.configured
                 and user["link_status"] == "linked"
-                and user["lastfm_secret"]
+                and user["listenbrainz_tokens"]
             ),
             **{
                 role + "Role": False

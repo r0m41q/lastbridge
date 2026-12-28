@@ -280,11 +280,17 @@ def test_love_of_an_unidentified_played_song_goes_to_its_listen(
     job = love(service)
     assert (job["state"], job["sent_msid"]) == ("sent", msid())
     assert sync.loves(uid(service))[0]["by_listen"] == 1
+    client = service[0]
+    login(client)
+    marker = "<td>sent to an unidentified track: </td>"
+    assert marker in client.get("/listenbrainz/sync").text
     get(service, "unstar", id=document["id"])
     love_steps(service)
     assert sent(fake_listenbrainz) == [(1, msid()), (0, msid())]
     assert love(service)["sent_msid"] is None
     assert sync.loves(uid(service))[0]["by_listen"] == 0
+    view = client.get("/listenbrainz/sync").text
+    assert marker not in view and "<td>sent: </td>" in view
 
 
 def test_unlike_during_a_love_by_listen_id_removes_that_love(
@@ -541,7 +547,7 @@ def test_failed_loves_retry_privately_through_browser(
     love_steps(service, 2)
     assert {job["state"] for job in rows(service, "love_outbox")} == {"failed"}
     login(client)
-    view = client.get("/lastfm/sync")
+    view = client.get("/listenbrainz/sync")
     assert (
         "Song likes" in view.text
         and "Instant Crush &lt;studio&gt;" in view.text
@@ -549,13 +555,13 @@ def test_failed_loves_retry_privately_through_browser(
     assert "alice-lb" not in view.text and "admin-access" not in view.text
     assert (
         client.post(
-            "/lastfm/sync/retry-loves", data={"csrf": "bad"}
+            "/listenbrainz/sync/retry-loves", data={"csrf": "bad"}
         ).status_code
         == 403
     )
     assert (
         client.post(
-            "/lastfm/sync/retry-loves",
+            "/listenbrainz/sync/retry-loves",
             data={"csrf": csrf(view)},
             follow_redirects=False,
         ).status_code
