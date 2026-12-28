@@ -9,6 +9,7 @@ from lastbridge.features.lastfm_sync.application.loves import LoveDelivery
 from lastbridge.features.lastfm_sync.application.ports import (
     CatalogAccess,
     LibraryAccess,
+    ListenAuth,
     SecretCipher,
     SyncProvider,
     SyncStore,
@@ -27,6 +28,7 @@ class LastfmSync:
         library: LibraryAccess,
         remote: SyncProvider,
         cipher: SecretCipher,
+        auth: ListenAuth,
     ):
         self.repository, self.catalog, self.library, self.remote = (
             repository,
@@ -34,6 +36,7 @@ class LastfmSync:
             library,
             remote,
         )
+        self.auth = auth
         self.delivery = ScrobbleDelivery(repository, remote, cipher)
         self.love_delivery = LoveDelivery(repository, remote, cipher)
         self.imports = LovedImports(repository, catalog, library, remote)

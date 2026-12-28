@@ -19,6 +19,10 @@ class SecretCipher(Protocol):
     def decrypt(self, value: str) -> str: ...
 
 
+class ListenAuth(Protocol):
+    async def bearer(self, user_id: int) -> str: ...
+
+
 class SyncProvider(Protocol):
     @property
     def configured(self) -> bool: ...

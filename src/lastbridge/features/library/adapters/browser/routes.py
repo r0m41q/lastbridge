@@ -42,6 +42,6 @@ async def library_page(request: Request):
 async def retry_downloads(request: Request):
     user, _ = await protected_form(request)
     if user["link_status"] != "linked":
-        raise HTTPException(403, "Link Last.fm first")
+        raise HTTPException(403, "Link ListenBrainz first")
     services(request).library.retry(user["id"])
     return RedirectResponse("/library", status_code=303)

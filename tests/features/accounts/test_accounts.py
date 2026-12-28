@@ -330,6 +330,38 @@ def test_failed_relink_keeps_previous_link_and_revoked_page(service):
     )
 
 
+@pytest.mark.parametrize("outcome", ["renewed", "revoked"])
+def test_linked_tokens_renew_or_ask_for_relink(service, outcome):
+    client, app, metabrainz = service
+    services = app.state.services
+    assert services.listen_auth.oauth is metabrainz
+    assert services.sync.auth is services.listen_auth
+    login(client)
+    assert finish_link(client, start_link(client)).status_code == 303
+    user = services.accounts.user("admin")
+    expired = TOKENS | {"refresh": "fake-refresh-1", "expires": 0}
+    with services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET listenbrainz_tokens=? WHERE id=?",
+            (services.accounts.encrypt(json.dumps(expired)), user["id"]),
+        )
+    if outcome == "renewed":
+        bearer = client.portal.call(services.listen_auth.bearer, user["id"])
+        assert bearer == "fake-access-2"
+        page = client.get("/").text
+        assert "ListenBrainz: <strong>listener</strong> (linked)" in page
+        return
+    # The user revoked lbbridge in their MetaBrainz application settings.
+    metabrainz.respond("refresh", ListenError("relink", 400))
+    with pytest.raises(ListenError) as raised:
+        client.portal.call(services.listen_auth.bearer, user["id"])
+    assert raised.value.state == "relink"
+    page = client.get("/").text
+    assert "ListenBrainz access was revoked" in page
+    assert "Relink ListenBrainz</button>" in page
+    assert services.accounts.user("admin")["listenbrainz_tokens"] is None
+
+
 def test_expired_session_state_and_atomic_callback_claim(service):
     client, app, metabrainz = service
     login(client)
@@ -404,6 +436,36 @@ def test_subsonic_authentication_and_rotation(service, mechanism):
     assert client.get("/rest/ping", params=values).json()["subsonic-response"][
         "error"
     ]["code"] in (40, 44)
+
+
+def test_music_app_and_actions_require_a_listenbrainz_link(service):
+    client, app, _ = service
+    store = app.state.services.accounts
+    user = store.user("alice")
+    values = PARAMS | {"apiKey": store.rotate_client_secret(user["id"])}
+    for method in ("ping", "search3"):
+        response = client.get(
+            f"/rest/{method}", params=values | {"query": "Daft Punk"}
+        )
+        assert response.json()["subsonic-response"]["error"] == {
+            "code": 50,
+            "message": "Link ListenBrainz in your Lastbridge browser account",
+        }
+    login(client, "alice")
+    token = csrf(client.get("/"))
+    for path in ("/library/retry", "/radio"):
+        response = client.post(path, data={"csrf": token, "id": "song"})
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Link ListenBrainz first"}
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET link_status='relink' WHERE id=?", (user["id"],)
+        )
+    response = client.get(
+        "/rest/search3", params=values | {"query": "Daft Punk"}
+    )
+    assert response.json()["subsonic-response"]["status"] == "ok"
+    assert "searchResult3" in response.json()["subsonic-response"]
 
 
 def test_protocol_errors_and_browser_password_not_accepted(service):

@@ -152,3 +152,33 @@ class AccountRepository:
                 "listenbrainz_tokens=NULL WHERE id=?",
                 (user_id,),
             )
+
+    def listen_tokens(self, user_id):
+        with self.database.connection() as connection:
+            row = connection.execute(
+                "SELECT listenbrainz_tokens FROM users "
+                "WHERE id=? AND link_status='linked'",
+                (user_id,),
+            ).fetchone()
+            return row[0] if row is not None else None
+
+    def replace_tokens(self, user_id, old, new):
+        """Store rotated tokens only if the link still holds `old`."""
+        with self.database.transaction() as connection:
+            result = connection.execute(
+                "UPDATE users SET listenbrainz_tokens=? WHERE id=? "
+                "AND link_status='linked' AND listenbrainz_tokens=?",
+                (new, user_id, old),
+            )
+            return result.rowcount == 1
+
+    def revoke_tokens(self, user_id, old):
+        """Mark relink only if the link still holds `old`."""
+        with self.database.transaction() as connection:
+            result = connection.execute(
+                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "listenbrainz_tokens=NULL WHERE id=? "
+                "AND link_status='linked' AND listenbrainz_tokens=?",
+                (user_id, old),
+            )
+            return result.rowcount == 1

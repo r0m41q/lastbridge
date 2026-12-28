@@ -12,6 +12,7 @@ from lastbridge.features.accounts.adapters.sqlite.repository import (
     AccountRepository,
 )
 from lastbridge.features.accounts.application.service import Accounts
+from lastbridge.features.accounts.application.tokens import ListenTokens
 from lastbridge.features.administration.adapters.filesystem.usage import (
     StorageUsage,
 )
@@ -159,6 +160,7 @@ class Services:
     http_client: httpx.AsyncClient
     lastfm: Lastfm
     metabrainz: MetaBrainz
+    listen_auth: ListenTokens
     lyrics: Lyrics
     sync: LastfmSync
     mixes: Mixes
@@ -263,6 +265,9 @@ async def bootstrap(
                 config.metabrainz_client_id,
                 config.metabrainz_client_secret.get_secret_value(),
             )
+        )
+        listen_auth = ListenTokens(
+            accounts.repository, credentials, metabrainz
         )
         try:
             repository = CatalogRepository(database, client_document)
@@ -406,6 +411,7 @@ async def bootstrap(
             library,
             LastfmSession(lastfm, client),
             credentials,
+            listen_auth,
         )
         resources.push_async_callback(sync.close)
         mixes = Mixes(
@@ -452,6 +458,7 @@ async def bootstrap(
             http_client=client,
             lastfm=lastfm,
             metabrainz=metabrainz,
+            listen_auth=listen_auth,
             lyrics=lyrics,
             sync=sync,
             mixes=mixes,

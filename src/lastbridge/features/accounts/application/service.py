@@ -1,10 +1,10 @@
 import hashlib
 import hmac
-import json
 import secrets
 import time
 
 from lastbridge.features.accounts.application.ports import AccountStore, Cipher
+from lastbridge.features.accounts.application.tokens import seal
 from lastbridge.features.accounts.domain.security import (
     SESSION_SECONDS,
     digest,
@@ -115,13 +115,11 @@ class Accounts:
         return None if sealed is None else self.decrypt(sealed)
 
     def finish_link(self, session_hash, name, tokens):
-        sealed = self.encrypt(
-            json.dumps(
-                {key: tokens[key] for key in ("access", "refresh", "expires")}
-            )
-        )
         return self.repository.finish_link(
-            session_hash, name, sealed, int(time.time())
+            session_hash,
+            name,
+            seal(self.credentials, tokens),
+            int(time.time()),
         )
 
     def mark_relink(self, user_id):

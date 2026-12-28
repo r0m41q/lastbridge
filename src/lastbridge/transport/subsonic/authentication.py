@@ -17,7 +17,7 @@ def authenticate(request, values, *, require_link=True):
         return reply(values, 10, "Required parameters: v and c")
     if require_link and user["link_status"] not in ("linked", "relink"):
         return reply(
-            values, 50, "Link Last.fm in your Lastbridge browser account"
+            values, 50, "Link ListenBrainz in your Lastbridge browser account"
         )
     if values.get("f", "xml") not in ("xml", "json"):
         return reply(values, 0, "Supported formats: XML and JSON")

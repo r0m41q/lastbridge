@@ -23,8 +23,8 @@ cp .env.example .env
 Edit `.env`:
 
 - Set `LASTBRIDGE_PUBLIC_URL` to the URL you will use to open Lastbridge.
-- Add your `LASTBRIDGE_LASTFM_API_KEY` and `LASTBRIDGE_LASTFM_API_SECRET` from
-  [Last.fm](https://www.last.fm/api/account/create). Set the callback URL to  `<LASTBRIDGE_PUBLIC_URL>/lastfm/callback`.
+- Add your `LASTBRIDGE_LASTFM_API_KEY` and `LASTBRIDGE_LASTFM_API_SECRET` from [Last.fm](https://www.last.fm/api/account/create).
+- Register an application at [MetaBrainz](https://metabrainz.org/profile/applications) with the callback URL `<LASTBRIDGE_PUBLIC_URL>/listenbrainz/callback`. Add its client ID and secret as `LASTBRIDGE_METABRAINZ_CLIENT_ID` and `LASTBRIDGE_METABRAINZ_CLIENT_SECRET`.
 - For access from other devices, set `LASTBRIDGE_HOST=0.0.0.0`.
 
 Start the server and create your administrator account:
@@ -34,7 +34,7 @@ docker compose up -d --build
 docker compose exec lastbridge /app/venv/bin/python -m lastbridge.manage bootstrap-admin admin
 ```
 
-Open your configured URL, sign in, and link Last.fm. Generate a **client password** on the account page, then connect your music app with the server URL, your username, and that password. Your browser password is separate.
+Open your configured URL, sign in, and link ListenBrainz. Generate a **client password** on the account page, then connect your music app with the server URL, your username, and that password. Your browser password is separate.
 
 Enable server scrobbling in your music app to send listens to Last.fm.
 Administrators can add other users from **Administration**.

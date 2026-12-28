@@ -30,7 +30,7 @@ async def radio_page(request: Request):
 async def radio_action(request: Request):
     user, values = await protected_form(request)
     if user["link_status"] not in ("linked", "relink"):
-        raise HTTPException(403, "Link Last.fm first")
+        raise HTTPException(403, "Link ListenBrainz first")
     try:
         await services(request).radio.songs(user, values.get("id", ""), 50)
     except CatalogError as failure:
