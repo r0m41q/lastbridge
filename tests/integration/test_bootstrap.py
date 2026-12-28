@@ -4,7 +4,9 @@ import importlib
 
 import pytest
 from fastapi.testclient import TestClient
+from support.accounts import PASSWORD
 from support.audio import FakeAudio
+from support.build_accounts import make_accounts
 from support.catalog import FakeProvider
 
 from lastbridge.app import create_app
@@ -12,6 +14,60 @@ from lastbridge.bootstrap import Providers
 from lastbridge.config import Settings
 
 bootstrap_module = importlib.import_module("lastbridge.bootstrap")
+
+
+def columns(connection, table):
+    return {
+        row[1] for row in connection.execute(f"PRAGMA table_info({table})")
+    }
+
+
+def assert_listenbrainz_schema(store):
+    with store.repository.database.connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 25
+        assert {"listenbrainz_name", "listenbrainz_tokens"} <= columns(
+            connection, "users"
+        )
+        assert "verifier" in columns(connection, "link_flows")
+        assert (
+            connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        )
+        assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_fresh_database_is_created_at_version_25(tmp_path):
+    assert_listenbrainz_schema(make_accounts(tmp_path))
+
+
+def test_version_24_database_gains_listenbrainz_link_columns(tmp_path):
+    store = make_accounts(tmp_path)
+    store.create_user("admin", PASSWORD, bootstrap=True)
+    token = store.login("admin", PASSWORD, "test")
+    session = store.session(token)
+    # Rebuild the version-24 shape, with a pending Last.fm link flow.
+    with store.repository.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET lastfm_name='fm-user',lastfm_secret='sealed',"
+            "link_status='linked'"
+        )
+        connection.execute("ALTER TABLE users DROP COLUMN listenbrainz_name")
+        connection.execute("ALTER TABLE users DROP COLUMN listenbrainz_tokens")
+        connection.execute("ALTER TABLE link_flows DROP COLUMN verifier")
+        connection.execute(
+            "INSERT INTO link_flows VALUES(?,?,?)",
+            ("old-state", session["token_hash"], 9_999_999_999),
+        )
+        connection.execute("PRAGMA user_version=24")
+    migrated = make_accounts(tmp_path)
+    assert_listenbrainz_schema(migrated)
+    with migrated.repository.database.connection() as connection:
+        assert not connection.execute("SELECT 1 FROM link_flows").fetchall()
+    user = migrated.user("admin")
+    assert (user["lastfm_name"], user["link_status"]) == ("fm-user", "linked")
+    assert user["listenbrainz_name"] is None
+    assert user["listenbrainz_tokens"] is None
+    assert migrated.session(token)["id"] == user["id"]
+    assert_listenbrainz_schema(make_accounts(tmp_path))
 
 
 def test_injected_providers_and_explicit_worker_control(tmp_path):

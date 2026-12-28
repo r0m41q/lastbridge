@@ -105,6 +105,46 @@ def test_pages_have_accessible_structure_and_current_navigation(
         assert 'name="csrf"' in response.text
 
 
+@pytest.mark.parametrize(
+    "status,name,label,text",
+    [
+        ("unlinked", None, "Link ListenBrainz", "Link ListenBrainz before"),
+        ("linked", "listener", "Relink ListenBrainz", "<strong>listener"),
+        ("relink", "listener", "Relink ListenBrainz", "access was revoked"),
+    ],
+)
+def test_account_page_offers_the_listenbrainz_link(
+    service, status, name, label, text
+):
+    client, app, _ = service
+    login(client)
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET link_status=?,listenbrainz_name=? "
+            "WHERE username='admin'",
+            (status, name),
+        )
+    response = client.get("/")
+    tags = Markup(response.text).tags
+    assert (
+        "form",
+        {
+            "class": "secondary",
+            "method": "post",
+            "action": "/listenbrainz/link",
+        },
+    ) in tags
+    assert f'<button type="submit">{label}</button>' in response.text
+    assert text in response.text
+    panel = response.text.split('id="listenbrainz-connection"')[1]
+    assert "Last.fm" not in panel.split("</section>")[0]
+    assert ("Generate client password" in response.text) == (
+        status == "linked"
+    )
+    policy = response.headers["Content-Security-Policy"]
+    assert "form-action 'self' https://metabrainz.org;" in policy
+
+
 def test_user_values_are_escaped_in_shared_shell():
     html = document(
         "message.html",

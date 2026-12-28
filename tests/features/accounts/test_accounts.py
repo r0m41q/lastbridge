@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
+import json
+import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qs, urlsplit
 from xml.etree.ElementTree import fromstring
 
 import httpx
@@ -8,23 +11,30 @@ import pytest
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi.testclient import TestClient
 from support.accounts import (
-    LASTFM_SESSION,
+    CODE,
     PARAMS,
     PASSWORD,
-    TOKEN,
+    TOKENS,
+    VERIFIER,
     csrf,
     finish_link,
     login,
     start_link,
 )
 from support.build_accounts import make_accounts
+from support.metabrainz import CLIENT_ID
 
 from lastbridge.app import create_app
 from lastbridge.config import Settings
 from lastbridge.features.accounts.domain.security import digest
 from lastbridge.providers.lastfm.client import Lastfm
+from lastbridge.providers.metabrainz.oauth import challenge
 from lastbridge.shared.lastfm import LastfmError
+from lastbridge.shared.listening import ListenError
 from lastbridge.transport.browser.dependencies import COOKIE
+
+LASTFM_TOKEN = "a" * 32
+LASTFM_SESSION = "c" * 32
 
 
 def test_migration_restart_encryption_and_recovery(tmp_path):
@@ -35,21 +45,31 @@ def test_migration_restart_encryption_and_recovery(tmp_path):
     token = store.login("admin", PASSWORD, "test")
     user = store.session(token)
     secret = store.rotate_client_secret(user["id"])
-    assert store.finish_link(user["token_hash"], "lastfm-user", LASTFM_SESSION)
-    state = store.start_link(user["token_hash"])
+    assert store.finish_link(user["token_hash"], "lb-user", TOKENS)
+    state = store.start_link(user["token_hash"], VERIFIER)
     store = make_accounts(tmp_path)
     user = store.session(token)
     assert user["link_status"] == "linked"
-    assert store.decrypt(user["lastfm_secret"]) == LASTFM_SESSION
-    assert store.claim_link(state, TOKEN, user["token_hash"])
+    assert user["listenbrainz_name"] == "lb-user"
+    assert json.loads(store.decrypt(user["listenbrainz_tokens"])) == TOKENS
+    assert store.claim_link(state, user["token_hash"]) == VERIFIER
+    assert store.claim_link(state, user["token_hash"]) is None
     assert store.client_user({"apiKey": secret})["id"] == user["id"]
     database = store.repository.database.path.read_bytes()
-    for value in (PASSWORD, secret, LASTFM_SESSION, token, state):
+    for value in (
+        PASSWORD,
+        secret,
+        TOKENS["access"],
+        TOKENS["refresh"],
+        VERIFIER,
+        token,
+        state,
+    ):
         assert value.encode() not in database
     assert store.repository.database.path.stat().st_mode & 0o777 == 0o600
     assert (tmp_path / "credentials.key").stat().st_mode & 0o777 == 0o600
     with store.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 24
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 25
     store.reset_password("admin", "replacement browser password")
     assert store.session(token) is None
     assert store.client_user({"apiKey": secret}) is None
@@ -74,7 +94,7 @@ def test_missing_or_wrong_key_does_not_silently_replace_credentials(tmp_path):
 def test_newer_database_refused(tmp_path):
     store = make_accounts(tmp_path)
     with store.repository.database.transaction() as connection:
-        connection.execute("PRAGMA user_version=25")
+        connection.execute("PRAGMA user_version=26")
     with pytest.raises(RuntimeError, match="newer"):
         make_accounts(tmp_path)
 
@@ -124,13 +144,13 @@ def test_browser_csrf_rotation_logout_and_admin_boundary(service):
 
 
 def test_link_is_bound_to_session_and_account_and_cannot_replay(service):
-    client, app, calls = service
+    client, app, metabrainz = service
     login(client)
     state = start_link(client)
     admin_cookie = client.cookies[COOKIE]
     login(client, "alice")  # Invalidates the old admin session and its flow.
     assert finish_link(client, state).status_code == 400
-    assert not calls
+    assert not metabrainz.calls
     state = start_link(client)
     alice_cookie = client.cookies[COOKIE]
     second = TestClient(app)
@@ -139,55 +159,179 @@ def test_link_is_bound_to_session_and_account_and_cannot_replay(service):
         assert finish_link(second, state).status_code == 400
     finally:
         second.close()
+    assert not metabrainz.calls
     assert finish_link(client, state).status_code == 303
-    assert calls == [TOKEN]
+    assert [call[0] for call in metabrainz.calls] == ["exchange", "userinfo"]
     assert finish_link(client, state).status_code == 400
-    assert calls == [TOKEN]
-    assert (
-        app.state.services.accounts.user("alice")["lastfm_name"] == "Lastfm-a"
+    assert len(metabrainz.calls) == 2
+    alice = app.state.services.accounts.user("alice")
+    assert (alice["listenbrainz_name"], alice["link_status"]) == (
+        "listener",
+        "linked",
     )
-    assert (
-        app.state.services.accounts.user("admin")["link_status"] == "unlinked"
+    admin = app.state.services.accounts.user("admin")
+    assert (admin["link_status"], admin["listenbrainz_tokens"]) == (
+        "unlinked",
+        None,
     )
     assert app.state.services.accounts.session(admin_cookie) is None
     assert app.state.services.accounts.session(alice_cookie)
-    state = start_link(client)
-    assert (
-        finish_link(client, state).status_code == 400
-    )  # Used token, fresh state.
-    assert len(calls) == 1
 
 
-def test_failed_relink_keeps_previous_session_and_transient_outage(
+def test_starting_a_link_redirects_to_metabrainz_with_pkce(service):
+    client, app, metabrainz = service
+    login(client)
+    response = client.post(
+        "/listenbrainz/link",
+        data={"csrf": csrf(client.get("/"))},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    location = urlsplit(response.headers["location"])
+    assert (location.scheme, location.netloc, location.path) == (
+        "https",
+        "metabrainz.org",
+        "/oauth2/authorize",
+    )
+    query = parse_qs(location.query)
+    callback = "http://testserver/listenbrainz/callback"
+    assert {key: value[0] for key, value in query.items()} == {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": callback,
+        "scope": "profile listenbrainz:submit-listens",
+        "state": query["state"][0],
+        "code_challenge": query["code_challenge"][0],
+        "code_challenge_method": "S256",
+    }
+    with app.state.services.database.connection() as connection:
+        sealed = connection.execute(
+            "SELECT verifier,expires FROM link_flows"
+        ).fetchone()
+    assert 595 <= sealed[1] - time.time() <= 600
+    assert finish_link(client, query["state"][0]).status_code == 303
+    _, code, redirect_uri, verifier = metabrainz.calls[0]
+    assert (code, redirect_uri) == (CODE, callback)
+    assert challenge(verifier) == query["code_challenge"][0]
+    assert verifier not in response.headers["location"]
+    assert sealed[0] != verifier
+    assert app.state.services.accounts.decrypt(sealed[0]) == verifier
+    assert metabrainz.calls[1] == ("userinfo", "fake-access-1")
+
+
+def test_successful_link_shows_username_and_clean_address(
     service, monkeypatch
 ):
     client, app, _ = service
+    started = []
+    for name in ("sync", "mixes"):
+        monkeypatch.setattr(
+            getattr(app.state.services, name),
+            "linked",
+            lambda user_id, name=name: started.append((name, user_id)),
+        )
+    login(client)
+    response = finish_link(client, start_link(client))
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    user = app.state.services.accounts.user("admin")
+    assert started == [("sync", user["id"]), ("mixes", user["id"])]
+    assert (user["listenbrainz_name"], user["link_status"]) == (
+        "listener",
+        "linked",
+    )
+    assert json.loads(
+        app.state.services.accounts.decrypt(user["listenbrainz_tokens"])
+    ) == {
+        "access": "fake-access-1",
+        "refresh": "fake-refresh-1",
+        "expires": 1_800_003_600,
+    }
+    assert "fake-refresh-1" not in user["listenbrainz_tokens"]
+    page = client.get("/")
+    assert "ListenBrainz: <strong>listener</strong> (linked)" in page.text
+    assert "Relink ListenBrainz</button>" in page.text
+    for value in ("fake-access-1", "fake-refresh-1"):
+        assert value not in page.text
+    response = client.post(
+        "/account/client-password", data={"csrf": csrf(page)}
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "failure,status",
+    [
+        ("denied", 400),
+        ("exchange", 502),
+        ("expired-code", 502),
+        ("userinfo", 502),
+        ("outage", 502),
+    ],
+)
+def test_denied_or_failed_link_shows_link_failed_page(
+    service, failure, status
+):
+    client, app, metabrainz = service
+    login(client)
+    state = start_link(client)
+    if failure == "denied":
+        response = client.get(
+            "/listenbrainz/callback",
+            params={"error": "access_denied", "state": state},
+            follow_redirects=False,
+        )
+        assert not metabrainz.calls
+    else:
+        metabrainz.respond(
+            *{
+                "exchange": ("exchange", ListenError("failed", 400)),
+                "expired-code": ("exchange", ListenError("relink", 400)),
+                "userinfo": ("userinfo", ListenError("relink", 403)),
+                "outage": ("exchange", ListenError("pending", 503)),
+            }[failure]
+        )
+        response = finish_link(client, state)
+    assert response.status_code == status
+    assert "ListenBrainz did not complete the link" in response.text
+    for text in ("HTTP", "could not be reached", "revoked", "rejected"):
+        assert text not in response.text
+    user = app.state.services.accounts.user("admin")
+    assert (user["link_status"], user["listenbrainz_name"]) == (
+        "unlinked",
+        None,
+    )
+    assert user["listenbrainz_tokens"] is None
+
+
+def test_failed_relink_keeps_previous_link_and_revoked_page(service):
+    client, app, metabrainz = service
     login(client)
     assert finish_link(client, start_link(client)).status_code == 303
-    previous = app.state.services.accounts.user("admin")["lastfm_secret"]
+    previous = app.state.services.accounts.user("admin")["listenbrainz_tokens"]
     state = start_link(client)
-
-    async def fail(self, client, token):
-        raise LastfmError("Sensitive provider response")
-
-    monkeypatch.setattr(Lastfm, "exchange", fail)
+    metabrainz.respond("exchange", ListenError("pending", 503))
     response = finish_link(client, state, "b" * 32)
     assert response.status_code == 502
-    assert "Sensitive" not in response.text
-    assert (
-        app.state.services.accounts.user("admin")["lastfm_secret"] == previous
+    user = app.state.services.accounts.user("admin")
+    assert (user["link_status"], user["listenbrainz_tokens"]) == (
+        "linked",
+        previous,
     )
-    assert app.state.services.accounts.user("admin")["link_status"] == "linked"
     assert finish_link(client, state, "b" * 32).status_code == 400
-    app.state.services.accounts.mark_relink(
-        app.state.services.accounts.user("admin")["id"]
+    app.state.services.accounts.mark_relink(user["id"])
+    page = client.get("/").text
+    assert "ListenBrainz access was revoked" in page
+    assert "Relink ListenBrainz</button>" in page
+    user = app.state.services.accounts.user("admin")
+    assert (user["link_status"], user["listenbrainz_tokens"]) == (
+        "relink",
+        None,
     )
-    assert "Link again" in client.get("/").text
-    assert app.state.services.accounts.user("admin")["lastfm_secret"] is None
 
 
 def test_expired_session_state_and_atomic_callback_claim(service):
-    client, app, _ = service
+    client, app, metabrainz = service
     login(client)
     store = app.state.services.accounts
     session = store.session(client.cookies[COOKIE])
@@ -195,17 +339,18 @@ def test_expired_session_state_and_atomic_callback_claim(service):
     with store.repository.database.transaction() as connection:
         connection.execute("UPDATE link_flows SET expires=0")
     assert finish_link(client, state).status_code == 400
+    assert not metabrainz.calls
+    assert store.user("admin")["link_status"] == "unlinked"
     state = start_link(client)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(
             pool.map(
-                lambda _: store.claim_link(
-                    state, TOKEN, session["token_hash"]
-                ),
+                lambda _: store.claim_link(state, session["token_hash"]),
                 range(2),
             )
         )
-    assert sorted(results) == [False, True]
+    assert results.count(None) == 1
+    assert [len(value) for value in results if value is not None] == [64]
     with store.repository.database.transaction() as connection:
         connection.execute("UPDATE sessions SET expires=0")
     assert finish_link(client, start_link.__name__).status_code == 401
@@ -239,7 +384,7 @@ def test_subsonic_authentication_and_rotation(service, mechanism):
         == 50
     )
     token = store.login("alice", PASSWORD, "test")
-    store.finish_link(digest(token), "alice-lastfm", LASTFM_SESSION)
+    store.finish_link(digest(token), "alice-lb", TOKENS)
     for path in ("/rest/ping", "/rest/ping.view"):
         response = client.get(path, params=values)
         assert response.json()["subsonic-response"]["status"] == "ok"
@@ -254,7 +399,7 @@ def test_subsonic_authentication_and_rotation(service, mechanism):
         ]
         == "ok"
     )
-    store.finish_link(digest(token), "alice-lastfm", LASTFM_SESSION)
+    store.finish_link(digest(token), "alice-lb", TOKENS)
     store.rotate_client_secret(user["id"])
     assert client.get("/rest/ping", params=values).json()["subsonic-response"][
         "error"
@@ -323,12 +468,16 @@ def test_lastfm_signature_and_only_valid_session_is_accepted(tmp_path):
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(respond)
         ) as client:
-            return await adapter.exchange(client, TOKEN)
+            return await adapter.exchange(client, LASTFM_TOKEN)
 
     assert asyncio.run(run()) == ("provider-user", LASTFM_SESSION)
     values = dict(observed[0].url.params)
     message = (
-        "api_key" + "1" * 32 + "methodauth.getSessiontoken" + TOKEN + "2" * 32
+        "api_key"
+        + "1" * 32
+        + "methodauth.getSessiontoken"
+        + LASTFM_TOKEN
+        + "2" * 32
     )
     assert (
         values["api_sig"]
@@ -349,7 +498,9 @@ def test_lastfm_provider_errors_are_safe(tmp_path, result):
                 lambda _: httpx.Response(200, json=result)
             )
         ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(client, TOKEN)
+            return await Lastfm("1" * 32, "2" * 32).exchange(
+                client, LASTFM_TOKEN
+            )
 
     with pytest.raises(LastfmError, match="start a new link"):
         asyncio.run(run())
@@ -373,13 +524,24 @@ def test_security_headers_secure_cookies_and_no_configuration_leaks(tmp_path):
         app.state.services.accounts.create_user(
             "admin", PASSWORD, bootstrap=True
         )
+        policy = response.headers["content-security-policy"]
+        assert "form-action 'self' https://metabrainz.org;" in policy
+        assert "last.fm" not in policy
         login(client)
+        page = client.get("/")
+        assert "configure ListenBrainz linking" in page.text
+        assert "/listenbrainz/link" not in page.text
         assert (
             client.post(
-                "/lastfm/link", data={"csrf": csrf(client.get("/"))}
+                "/listenbrainz/link", data={"csrf": csrf(page)}
             ).status_code
             == 503
         )
+        response = client.get(
+            "/listenbrainz/callback",
+            params={"state": "s" * 43, "code": CODE},
+        )
+        assert response.status_code == 400
 
 
 def test_management_bootstrap_and_reset_use_hidden_prompts(
@@ -403,22 +565,30 @@ def test_management_bootstrap_and_reset_use_hidden_prompts(
     )
 
 
-def test_logout_during_provider_exchange_cannot_finish_link(
-    service, monkeypatch
+@pytest.mark.parametrize("ending", ["logout", "expiry"])
+def test_session_ending_during_provider_exchange_cannot_finish_link(
+    service, monkeypatch, ending
 ):
-    client, app, _ = service
+    client, app, metabrainz = service
     login(client)
     state = start_link(client)
     session_token = client.cookies[COOKIE]
+    original = metabrainz.userinfo
 
-    async def exchange(self, http_client, token):
-        app.state.services.accounts.logout(session_token)
-        return "lastfm-user", LASTFM_SESSION
+    async def userinfo(access_token):
+        if ending == "logout":
+            app.state.services.accounts.logout(session_token)
+        else:
+            with app.state.services.database.transaction() as connection:
+                connection.execute("UPDATE sessions SET expires=0")
+        return await original(access_token)
 
-    monkeypatch.setattr(Lastfm, "exchange", exchange)
+    monkeypatch.setattr(metabrainz, "userinfo", userinfo)
     assert finish_link(client, state).status_code == 400
-    assert (
-        app.state.services.accounts.user("admin")["link_status"] == "unlinked"
+    user = app.state.services.accounts.user("admin")
+    assert (user["link_status"], user["listenbrainz_tokens"]) == (
+        "unlinked",
+        None,
     )
 
 
@@ -427,13 +597,14 @@ def test_account_page_escapes_provider_text_and_hides_other_user(service):
     login(client, "alice")
     store = app.state.services.accounts
     store.finish_link(
-        digest(client.cookies[COOKIE]), "<script>user</script>", LASTFM_SESSION
+        digest(client.cookies[COOKIE]), "<script>user</script>", TOKENS
     )
     response = client.get("/")
     assert "&lt;script&gt;user&lt;/script&gt;" in response.text
     assert "<script>" not in response.text
     assert "Create user" not in response.text
-    assert LASTFM_SESSION not in response.text
+    for value in (TOKENS["access"], TOKENS["refresh"]):
+        assert value not in response.text
     assert "admin" not in response.text
 
 
@@ -446,11 +617,13 @@ def test_lastfm_network_error_does_not_expose_request_secrets(tmp_path):
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(fail)
         ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(client, TOKEN)
+            return await Lastfm("1" * 32, "2" * 32).exchange(
+                client, LASTFM_TOKEN
+            )
 
     with pytest.raises(LastfmError) as error:
         asyncio.run(run())
-    assert TOKEN not in str(error.value)
+    assert LASTFM_TOKEN not in str(error.value)
     assert "secret URL" not in str(error.value)
 
 
@@ -502,29 +675,38 @@ def test_empty_compose_credentials_are_optional():
 def test_environment_credentials_enable_linking_and_are_redacted(
     tmp_path, monkeypatch
 ):
-    key, secret = "a" * 32, "b" * 32
-    monkeypatch.setenv("LASTBRIDGE_LASTFM_API_KEY", key)
-    monkeypatch.setenv("LASTBRIDGE_LASTFM_API_SECRET", secret)
+    client_id, secret = "metabrainz-client", "metabrainz-secret-value"
+    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", client_id)
+    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
     settings = Settings(_env_file=None, data_dir=tmp_path)
-    assert settings.lastfm_api_key.get_secret_value() == key
-    assert settings.lastfm_api_secret.get_secret_value() == secret
-    for value in (key, secret):
-        assert value not in repr(settings)
-        assert value not in settings.model_dump_json()
+    assert secret not in repr(settings)
+    assert secret not in settings.model_dump_json()
     app = create_app(settings)
     with TestClient(app) as client:
-        assert app.state.services.lastfm.configured
-        assert app.state.services.lastfm.api_key == key
-        assert app.state.services.lastfm.api_secret == secret
+        metabrainz = app.state.services.metabrainz
+        assert metabrainz.configured
+        assert (metabrainz.client_id, metabrainz.client_secret) == (
+            client_id,
+            secret,
+        )
+        assert metabrainz.client is app.state.services.http_client
+        assert secret not in repr(app.state.services)
         app.state.services.accounts.create_user(
             "admin", PASSWORD, bootstrap=True
         )
         login(client)
         response = client.get("/")
-        assert "Link Last.fm</button>" in response.text
-        assert "configure Last.fm keys" not in response.text
-        assert key not in response.text
+        assert "Link ListenBrainz</button>" in response.text
+        assert "configure ListenBrainz linking" not in response.text
         assert secret not in response.text
+        response = client.post(
+            "/listenbrainz/link",
+            data={"csrf": csrf(response)},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert "client_id=metabrainz-client" in response.headers["location"]
+        assert secret not in response.headers["location"]
 
 
 def test_dotenv_credentials_are_loaded_locally(tmp_path, monkeypatch):
@@ -572,28 +754,27 @@ def test_browser_form_origin_and_referrer_policy(service):
     )
 
 
-def test_opaque_non_hex_lastfm_token_is_exchanged_once(service):
-    client, app, calls = service
+def test_opaque_authorization_code_is_exchanged_once(service):
+    client, app, metabrainz = service
     login(client)
     state = start_link(client)
-    token = "Synthetic_token-WithNonHexChars9"
-    assert len(token) == 32
-    assert finish_link(client, state, token).status_code == 303
-    assert calls == [token]
+    code = "Synthetic_code-With.Chars~9/+="
+    assert finish_link(client, state, code).status_code == 303
+    assert metabrainz.calls[0][:2] == ("exchange", code)
     assert app.state.services.accounts.user("admin")["link_status"] == "linked"
-    assert finish_link(client, state, token).status_code == 400
-    assert calls == [token]
+    assert finish_link(client, state, code).status_code == 400
+    assert len(metabrainz.calls) == 2
 
 
 @pytest.mark.parametrize(
-    "token", ["", "has whitespace", "bad\nvalue", "кирилиця"]
+    "code", ["", "has whitespace", "bad\nvalue", "кирилиця", "x" * 4097]
 )
-def test_invalid_callback_token_does_not_consume_flow(service, token):
-    client, _, calls = service
+def test_invalid_callback_code_does_not_consume_flow(service, code):
+    client, _, metabrainz = service
     login(client)
     state = start_link(client)
-    assert finish_link(client, state, token).status_code == 400
-    assert not calls
+    assert finish_link(client, state, code).status_code == 400
+    assert not metabrainz.calls
     assert finish_link(client, state).status_code == 303
 
 
@@ -609,6 +790,8 @@ def test_opaque_non_hex_session_key_is_accepted_without_exposure():
                 )
             )
         ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(client, TOKEN)
+            return await Lastfm("1" * 32, "2" * 32).exchange(
+                client, LASTFM_TOKEN
+            )
 
     assert asyncio.run(run()) == ("provider-user", key)

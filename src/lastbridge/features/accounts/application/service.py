@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import secrets
 import time
 
@@ -95,21 +96,32 @@ class Accounts:
             )
         return row if valid else None
 
-    def start_link(self, session_hash):
+    def start_link(self, session_hash, verifier):
+        """A new link state for this session; the verifier is sealed."""
         state = secrets.token_urlsafe(32)
         self.repository.start_link(
-            digest(state), session_hash, int(time.time())
+            digest(state),
+            session_hash,
+            self.encrypt(verifier),
+            int(time.time()),
         )
         return state
 
-    def claim_link(self, state, token, session_hash):
-        return self.repository.claim_link(
-            digest(state), digest(token), session_hash, int(time.time())
+    def claim_link(self, state, session_hash):
+        """The flow's verifier, once, for the same session before expiry."""
+        sealed = self.repository.claim_link(
+            digest(state), session_hash, int(time.time())
         )
+        return None if sealed is None else self.decrypt(sealed)
 
-    def finish_link(self, session_hash, name, secret):
+    def finish_link(self, session_hash, name, tokens):
+        sealed = self.encrypt(
+            json.dumps(
+                {key: tokens[key] for key in ("access", "refresh", "expires")}
+            )
+        )
         return self.repository.finish_link(
-            session_hash, name, self.encrypt(secret), int(time.time())
+            session_hash, name, sealed, int(time.time())
         )
 
     def mark_relink(self, user_id):

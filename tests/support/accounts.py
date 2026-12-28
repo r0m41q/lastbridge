@@ -12,10 +12,17 @@ from support.build_accounts import make_accounts
 PASSWORD = "browser password for tests"
 
 
-TOKEN = "a" * 32
+CODE = "a" * 32
 
 
-LASTFM_SESSION = "c" * 32
+VERIFIER = "pkce-verifier-for-tests-" + "v" * 40
+
+
+TOKENS = {
+    "access": "stored-access-token",
+    "refresh": "stored-refresh-token",
+    "expires": 1_800_003_600,
+}
 
 
 PARAMS = {"v": "1.16.1", "c": "test", "f": "json"}
@@ -39,37 +46,30 @@ def login(client, username="admin", password=PASSWORD):
 
 
 def start_link(client):
+    """Start a link and return the state from the authorization URL."""
     response = client.post(
-        "/lastfm/link",
+        "/listenbrainz/link",
         data={"csrf": csrf(client.get("/"))},
         follow_redirects=False,
     )
     assert response.status_code == 303
     query = parse_qs(urlsplit(response.headers["location"]).query)
-    callback = query["cb"][0]
-    return parse_qs(urlsplit(callback).query)["state"][0]
+    return query["state"][0]
 
 
-def finish_link(client, state, token=TOKEN):
+def finish_link(client, state, code=CODE):
     return client.get(
-        "/lastfm/callback",
-        params={"state": state, "token": token},
+        "/listenbrainz/callback",
+        params={"state": state, "code": code},
         follow_redirects=False,
     )
 
 
 @pytest.fixture
-def service(tmp_path, monkeypatch):
+def service(tmp_path, monkeypatch, fake_metabrainz):
     store = make_accounts(tmp_path / "data")
     store.create_user("admin", PASSWORD, bootstrap=True)
     store.create_user("alice", PASSWORD)
-    calls = []
-
-    async def exchange(self, client, token):
-        calls.append(token)
-        return "Lastfm-" + token[0], LASTFM_SESSION
-
-    monkeypatch.setattr(Lastfm, "exchange", exchange)
 
     async def loved(self, client, name, page):
         return [], 0
@@ -87,10 +87,11 @@ def service(tmp_path, monkeypatch):
             public_url="http://testserver",
             lastfm_api_key="1" * 32,
             lastfm_api_secret="2" * 32,
-        )
+        ),
+        metabrainz=fake_metabrainz,
     )
     with TestClient(app) as client:
-        yield client, app, calls
+        yield client, app, fake_metabrainz
 
 
 def drop_playlist_tables(connection):

@@ -58,7 +58,7 @@ SCHEMA = (
 def migrate(database, credentials):
     with database.transaction() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 24:
+        if version > 25:
             raise RuntimeError("Database is newer than this application")
         if version == 0:
             for statement in SCHEMA:
@@ -345,6 +345,27 @@ def migrate(database, credentials):
                 "WHERE last_checked=0"
             )
             connection.execute("PRAGMA user_version=24")
+        if version < 25:
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(users)")
+            }
+            for name in ("listenbrainz_name", "listenbrainz_tokens"):
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE users ADD COLUMN {name} TEXT"
+                    )
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(link_flows)")
+            }
+            if "verifier" not in columns:
+                # Unfinished Last.fm flows have no PKCE verifier.
+                connection.execute("DELETE FROM link_flows")
+                connection.execute(
+                    "ALTER TABLE link_flows ADD COLUMN verifier TEXT"
+                )
+            connection.execute("PRAGMA user_version=25")
         check = connection.execute(
             "SELECT value FROM credential_check"
         ).fetchone()[0]

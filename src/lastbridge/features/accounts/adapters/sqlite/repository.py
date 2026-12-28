@@ -111,7 +111,7 @@ class AccountRepository:
             ).fetchone()
             return dict(row) if row is not None else None
 
-    def start_link(self, state_hash, session_hash, now):
+    def start_link(self, state_hash, session_hash, verifier, now):
         with self.database.transaction() as connection:
             connection.execute(
                 "DELETE FROM link_flows WHERE expires<=?", (now,)
@@ -120,39 +120,35 @@ class AccountRepository:
                 "DELETE FROM link_flows WHERE session_hash=?", (session_hash,)
             )
             connection.execute(
-                "INSERT INTO link_flows VALUES(?,?,?)",
-                (state_hash, session_hash, now + 600),
+                "INSERT INTO link_flows(state_hash,session_hash,expires,"
+                "verifier) VALUES(?,?,?,?)",
+                (state_hash, session_hash, now + 600, verifier),
             )
 
-    def claim_link(self, state_hash, token_hash, session_hash, now):
+    def claim_link(self, state_hash, session_hash, now):
         with self.database.transaction() as connection:
-            result = connection.execute(
+            rows = connection.execute(
                 "DELETE FROM link_flows WHERE state_hash=? "
-                "AND session_hash=? AND expires>?",
+                "AND session_hash=? AND expires>? AND verifier IS NOT NULL "
+                "RETURNING verifier",
                 (state_hash, session_hash, now),
-            )
-            if result.rowcount != 1:
-                return False
-            result = connection.execute(
-                "INSERT OR IGNORE INTO used_link_tokens VALUES(?)",
-                (token_hash,),
-            )
-            return result.rowcount == 1
+            ).fetchall()
+            return rows[0][0] if rows else None
 
-    def finish_link(self, session_hash, name, encrypted, now):
+    def finish_link(self, session_hash, name, tokens, now):
         with self.database.transaction() as connection:
             result = connection.execute(
-                "UPDATE users SET lastfm_name=?,lastfm_secret=?,"
+                "UPDATE users SET listenbrainz_name=?,listenbrainz_tokens=?,"
                 "link_status='linked' WHERE id=(SELECT user_id FROM sessions "
                 "WHERE token_hash=? AND expires>?)",
-                (name, encrypted, session_hash, now),
+                (name, tokens, session_hash, now),
             )
             return result.rowcount == 1
 
     def mark_relink(self, user_id):
         with self.database.transaction() as connection:
             connection.execute(
-                "UPDATE users SET link_status='relink',lastfm_secret=NULL "
-                "WHERE id=?",
+                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "listenbrainz_tokens=NULL WHERE id=?",
                 (user_id,),
             )

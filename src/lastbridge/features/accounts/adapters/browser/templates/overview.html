@@ -16,27 +16,27 @@
     <section>
       {{ heading('Connections') }}
       <div class="columns">
-        <section class="panel" id="lastfm-connection">
+        <section class="panel" id="listenbrainz-connection">
           <div class="card-top">
             <span class="card-icon">
               {{ icon('sync') }}
             </span>
             {{ badge('Connected' if linked else 'Connection needed', 'good' if linked else 'warm') }}
           </div>
-          <h3>Your listening, connected (Last.fm).</h3>
+          <h3>Your listening, connected (ListenBrainz).</h3>
           {% if linked %}
-            <p>Last.fm: <strong>{{ user.lastfm_name }}</strong> (linked). Your listening helps shape your next discovery.</p>
+            <p>ListenBrainz: <strong>{{ user.listenbrainz_name }}</strong> (linked). Your listening helps shape your next discovery.</p>
           {% elif user.link_status == 'relink' %}
-            <p>Last.fm authorization was revoked. Link again to continue.</p>
+            <p>ListenBrainz access was revoked. Link again to continue.</p>
           {% else %}
-            <p>Link Last.fm before connecting a music client.</p>
+            <p>Link ListenBrainz before connecting a music client.</p>
           {% endif %}
-          {% if lastfm_configured %}
+          {% if listenbrainz_configured %}
             <div class="actions">
-              {{ action('/lastfm/link', user.csrf, 'Relink Last.fm' if linked else 'Link Last.fm') }}
+              {{ action('/listenbrainz/link', user.csrf, 'Link ListenBrainz' if user.link_status == 'unlinked' else 'Relink ListenBrainz') }}
             </div>
           {% else %}
-            <p class="notice">Ask the administrator to configure Last.fm keys.</p>
+            <p class="notice">Ask the administrator to configure ListenBrainz linking.</p>
           {% endif %}
         </section>
         <section class="panel">
@@ -44,7 +44,7 @@
             <span class="card-icon">
               {{ icon('key') }}
             </span>
-            {{ badge('Ready to connect' if linked else 'Link Last.fm first') }}
+            {{ badge('Ready to connect' if linked else 'Link ListenBrainz first') }}
           </div>
           <h3>Music clients</h3>
           <p>Generate a client password to connect your music app.</p>

@@ -135,12 +135,14 @@ from lastbridge.platform.database import Database
 from lastbridge.platform.migrations import migrate
 from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.lastfm.session import LastfmSession
+from lastbridge.providers.metabrainz.oauth import MetaBrainz
 
 
 @dataclass(frozen=True)
 class Providers:
     metadata: MetadataPort | None = None
     audio: AudioProviderPort | None = None
+    metabrainz: MetaBrainz | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,7 @@ class Services:
     play_queue: PlayQueue
     http_client: httpx.AsyncClient
     lastfm: Lastfm
+    metabrainz: MetaBrainz
     lyrics: Lyrics
     sync: LastfmSync
     mixes: Mixes
@@ -250,6 +253,15 @@ async def bootstrap(
                     max_connections=20, max_keepalive_connections=10
                 ),
                 follow_redirects=False,
+            )
+        )
+        metabrainz = (
+            selected.metabrainz
+            if selected.metabrainz is not None
+            else MetaBrainz(
+                client,
+                config.metabrainz_client_id,
+                config.metabrainz_client_secret.get_secret_value(),
             )
         )
         try:
@@ -439,6 +451,7 @@ async def bootstrap(
             play_queue=play_queue,
             http_client=client,
             lastfm=lastfm,
+            metabrainz=metabrainz,
             lyrics=lyrics,
             sync=sync,
             mixes=mixes,

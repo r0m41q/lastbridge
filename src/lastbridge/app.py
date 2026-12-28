@@ -62,7 +62,7 @@ def create_app(
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'self'; "
             "script-src 'self'; connect-src 'self'; img-src 'self'; "
-            "form-action 'self' https://www.last.fm; "
+            "form-action 'self' https://metabrainz.org; "
             "frame-ancestors 'none'; "
             "base-uri 'none'"
         )
