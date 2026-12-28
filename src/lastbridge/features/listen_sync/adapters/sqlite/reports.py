@@ -1,3 +1,4 @@
+from lastbridge.features.listen_sync.domain.loves import WAITING
 from lastbridge.features.listen_sync.domain.reporting import initial_state
 from lastbridge.shared.errors import CatalogError
 
@@ -9,36 +10,38 @@ class ReportRepository:
             user = connection.execute(
                 "SELECT * FROM users WHERE id=?", (user_id,)
             ).fetchone()
-            if not user or user["link_status"] != "linked":
+            if (
+                not user
+                or user["link_status"] != "linked"
+                or not user["listenbrainz_name"]
+                or not user["listenbrainz_tokens"]
+            ):
                 return
-            changed = False
-            if user["listenbrainz_name"] and user["listenbrainz_tokens"]:
-                connection.execute(
-                    "UPDATE scrobbles SET state='pending',"
-                    "next_attempt=0,error=NULL "
-                    "WHERE user_id=? AND target=? AND state='blocked'",
-                    (user_id, user["listenbrainz_name"].casefold()),
-                )
-                changed = True
-            if user["lastfm_name"] and user["lastfm_secret"]:
-                target = user["lastfm_name"].casefold()
-                connection.execute(
-                    "INSERT INTO love_imports(user_id,target) VALUES(?,?) "
-                    "ON CONFLICT(user_id) DO UPDATE SET "
-                    "target=excluded.target,"
-                    "state='active',next_page=1,total_pages=NULL,fetched=0,"
-                    "next_attempt=0,error=NULL,revision=revision+1 "
-                    "WHERE target!=excluded.target",
-                    (user_id, target),
-                )
-                connection.execute(
-                    "UPDATE love_outbox SET state='pending',"
-                    "next_attempt=0,error=NULL "
-                    "WHERE user_id=? AND target=? AND state='blocked'",
-                    (user_id, target),
-                )
-                changed = True
-        return changed or None
+            target = user["listenbrainz_name"].casefold()
+            connection.execute(
+                "UPDATE scrobbles SET state='pending',"
+                "next_attempt=0,error=NULL "
+                "WHERE user_id=? AND target=? AND state='blocked'",
+                (user_id, target),
+            )
+            connection.execute(
+                "INSERT INTO love_imports(user_id,target) VALUES(?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET "
+                "target=excluded.target,"
+                "state='active',next_page=1,total_pages=NULL,fetched=0,"
+                "next_attempt=0,error=NULL,revision=revision+1 "
+                "WHERE target!=excluded.target",
+                (user_id, target),
+            )
+            # A love waiting for its listen keeps waiting for the check.
+            connection.execute(
+                "UPDATE love_outbox SET state='pending',"
+                "next_attempt=0,error=NULL "
+                "WHERE user_id=? AND target=? AND state='blocked' "
+                "AND error IS NOT ?",
+                (user_id, target, WAITING),
+            )
+        return True
 
     def record(self, user, values, prepared, now):
         submission = values.get("submission", "true")
@@ -158,26 +161,14 @@ class ReportRepository:
                         (user_id,),
                     )
             elif action == "retry-loves":
-                user = connection.execute(
-                    "SELECT lastfm_name FROM users WHERE id=?", (user_id,)
-                ).fetchone()
-                target = (user["lastfm_name"] or "").casefold() if user else ""
                 connection.execute(
                     "UPDATE love_outbox SET state='pending',next_attempt=0,"
                     "error=NULL WHERE user_id=? AND state IN "
                     "('failed','blocked','pending') AND target=?",
-                    (user_id, target),
+                    (user_id, self.target(connection, user_id)),
                 )
             elif action in ("retry-scrobbles", "retry-uncertain"):
-                user = connection.execute(
-                    "SELECT listenbrainz_name FROM users WHERE id=?",
-                    (user_id,),
-                ).fetchone()
-                target = (
-                    (user["listenbrainz_name"] or "").casefold()
-                    if user
-                    else ""
-                )
+                target = self.target(connection, user_id)
                 states = (
                     ("uncertain",)
                     if action == "retry-uncertain"
@@ -191,6 +182,14 @@ class ReportRepository:
                     )
             else:
                 raise ValueError("Unknown sync action")
+
+    @staticmethod
+    def target(connection, user_id):
+        """The user's ListenBrainz account, casefolded, or ''."""
+        user = connection.execute(
+            "SELECT listenbrainz_name FROM users WHERE id=?", (user_id,)
+        ).fetchone()
+        return (user["listenbrainz_name"] or "").casefold() if user else ""
 
     def snapshot(self, user_id):
         with self.database.connection() as connection:
@@ -244,8 +243,7 @@ class ReportRepository:
             )
             users = connection.execute(
                 "SELECT id FROM users WHERE link_status='linked' "
-                "AND (listenbrainz_tokens IS NOT NULL "
-                "OR lastfm_secret IS NOT NULL)"
+                "AND listenbrainz_tokens IS NOT NULL"
             ).fetchall()
         return [dict(user) for user in users]
 

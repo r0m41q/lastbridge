@@ -380,6 +380,11 @@ def migrate(database, credentials):
                 connection.execute(
                     "ALTER TABLE love_outbox ADD COLUMN sent_msid TEXT"
                 )
+            if "album" not in columns:
+                # The starred song's album, for the recording lookup.
+                connection.execute(
+                    "ALTER TABLE love_outbox ADD COLUMN album TEXT"
+                )
             connection.execute("PRAGMA user_version=26")
         check = connection.execute(
             "SELECT value FROM credential_check"

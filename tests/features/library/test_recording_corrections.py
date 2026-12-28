@@ -137,7 +137,7 @@ def test_failed_replacement_keeps_favorite_and_retries_selected_source(
     )
 
 
-def test_unlike_after_correction_clears_the_original_lastfm_love(
+def test_unlike_after_correction_clears_the_original_love(
     correction_service,
 ):
     service, original, state = correction_service
@@ -237,7 +237,7 @@ def test_different_recordings_need_acknowledgment(correction_service, change):
     )
 
 
-def test_unmatched_lastfm_love_can_be_selected_without_outbound_love(
+def test_unmatched_imported_love_can_be_selected_without_outbound_love(
     correction_service,
 ):
     service, _, state = correction_service
@@ -559,7 +559,9 @@ def test_shared_chart_keeps_snapshot_and_applies_private_recording_choice(
     assert imports.get(user(service), chart_id)["entries"] == before
 
 
-@pytest.mark.parametrize("restriction", ["removed", "skipped", "relinked"])
+@pytest.mark.parametrize(
+    "restriction", ["removed", "skipped", "relinked", "revoked"]
+)
 def test_love_choice_respects_removals_and_linked_account(
     correction_service,
     restriction,
@@ -574,13 +576,20 @@ def test_love_choice_respects_removals_and_linked_account(
             )
         elif restriction == "skipped":
             connection.execute("UPDATE loved_items SET state='skipped'")
+        elif restriction == "revoked":
+            connection.execute(
+                "UPDATE users SET link_status='relink' WHERE id=?", (owner,)
+            )
         else:
             connection.execute(
-                "UPDATE users SET lastfm_name='another-account' WHERE id=?",
+                "UPDATE users SET listenbrainz_name='another-account' "
+                "WHERE id=?",
                 (owner,),
             )
     browser(service)
     assert service[0].get(f"/library/recordings/love/{key}").status_code == 404
+    queue = service[1].state.services.corrections.queue(owner)
+    assert key not in {entry["recording_key"] for entry in queue}
 
 
 def test_concurrent_source_change_cannot_publish_a_stale_preview(

@@ -5,6 +5,7 @@ from support.catalog import get
 from support.corrections import import_love, search_recordings
 from support.imports import browser
 from support.library import run, user_id
+from support.sync import loves
 
 from lastbridge.shared.errors import CatalogError
 
@@ -37,7 +38,7 @@ def test_love_skip_restore_undo_and_refresh_never_add_or_unlove(
     services.sync.repository.control(owner, "refresh")
     job = services.sync.repository.claim_import()[0]
     services.sync.repository.save_page(
-        job, [("Last.fm artist", "Missing song")], 1
+        job, *loves([("ListenBrainz artist", "Missing song")])
     )
     queue = service[0].get("/library/recordings/loves", headers=JSON).json()
     assert queue["entries"][0]["skipped"]
@@ -51,6 +52,24 @@ def test_love_skip_restore_undo_and_refresh_never_add_or_unlove(
         assert not connection.execute("SELECT * FROM love_outbox").fetchall()
         assert not connection.execute("SELECT * FROM save_jobs").fetchall()
         assert not connection.execute("SELECT * FROM love_removals").fetchall()
+
+
+def test_love_review_follows_a_listenbrainz_name_with_accents(
+    correction_service,
+):
+    service, _, _ = correction_service
+    services = service[1].state.services
+    with services.database.transaction() as connection:
+        # SQLite's lower() would leave Ä and Í as they are.
+        connection.execute(
+            "UPDATE users SET listenbrainz_name='LÍSTENER-Ädmin' "
+            "WHERE username='admin'"
+        )
+    key = import_love(service)
+    browser(service)
+    queue = service[0].get("/library/recordings/loves", headers=JSON).json()
+    assert [entry["title"] for entry in queue["entries"]] == ["Missing song"]
+    assert services.corrections.report(user_id(service), "love", key)
 
 
 def test_skip_fences_an_in_flight_automatic_love(correction_service):
@@ -92,7 +111,7 @@ def test_skip_fences_an_in_flight_automatic_love(correction_service):
 
 
 @pytest.mark.parametrize("kind", ["song", "love"])
-def test_recording_choice_can_be_undone_without_lastfm_changes(
+def test_recording_choice_can_be_undone_without_love_changes(
     correction_service, kind
 ):
     service, original, _ = correction_service
@@ -198,7 +217,8 @@ def test_skip_restore_respects_removals_and_account(
             )
         elif restriction == "account":
             connection.execute(
-                "UPDATE users SET lastfm_name='another' WHERE id=?", (owner,)
+                "UPDATE users SET listenbrainz_name='another' WHERE id=?",
+                (owner,),
             )
     target = (
         user_id(service, "alice") if restriction == "other-user" else owner

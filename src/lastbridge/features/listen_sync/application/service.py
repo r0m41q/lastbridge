@@ -53,8 +53,8 @@ class ListenSync:
         self.delivery = ReportDelivery(
             repository, listens, auth, sent=self.checks.sent
         )
-        self.love_delivery = LoveDelivery(repository, remote, cipher)
-        self.imports = LovedImports(repository, catalog, library, remote)
+        self.love_delivery = LoveDelivery(repository, listens, auth)
+        self.imports = LovedImports(repository, catalog, library, listens)
         self.tasks = []
         self.wake = asyncio.Event()
 
@@ -86,21 +86,18 @@ class ListenSync:
     def loves(self, user_id):
         return self.repository.love_reports(user_id)
 
-    def lastfm_ready(self):
-        return self.remote.configured
-
     async def start(self):
         for user in self.repository.startup():
             self.linked(user["id"])
         self.tasks = [
             asyncio.create_task(self.loop(self.deliver_one)),
-            asyncio.create_task(self.loop(self.import_one, self.lastfm_ready)),
-            asyncio.create_task(self.loop(self.love_one, self.lastfm_ready)),
+            asyncio.create_task(self.loop(self.import_one)),
+            asyncio.create_task(self.loop(self.love_one)),
             asyncio.create_task(self.loop(self.check_one)),
         ]
 
-    async def loop(self, operation, *ready):
-        await run(self, operation, *ready)
+    async def loop(self, operation):
+        await run(self, operation)
 
     async def deliver_one(self):
         return await self.delivery.deliver_one()

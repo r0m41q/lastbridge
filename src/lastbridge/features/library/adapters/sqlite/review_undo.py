@@ -15,8 +15,8 @@ class ReviewUndoRepository:
 
         return {
             "account": rows(
-                "SELECT library_changed,lastfm_name,link_status FROM users "
-                "WHERE id=?",
+                "SELECT library_changed,listenbrainz_name,link_status "
+                "FROM users WHERE id=?",
                 (user_id,),
             ),
             "favorites": rows(

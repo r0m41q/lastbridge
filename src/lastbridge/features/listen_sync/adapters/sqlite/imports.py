@@ -11,14 +11,16 @@ class ImportRepository:
                 "SELECT i.* FROM love_imports i "
                 "JOIN users u ON u.id=i.user_id "
                 "WHERE i.state='active' AND i.next_attempt<=? "
-                "AND u.link_status='linked' AND u.lastfm_secret IS NOT NULL "
+                "AND u.link_status='linked' "
+                "AND u.listenbrainz_tokens IS NOT NULL "
                 "ORDER BY i.next_attempt,i.user_id LIMIT 1",
                 (now,),
             ).fetchone()
             if job is None:
                 return None
             user_id, target = job["user_id"], job["target"]
-            if self.lastfm_user(connection, user_id, target) is None:
+            user = self.current_user(connection, user_id, target)
+            if user is None:
                 return None
             # Persist pacing before await and advance other users fairly.
             connection.execute(
@@ -31,7 +33,8 @@ class ImportRepository:
                 "ORDER BY next_attempt,recording_key LIMIT 1",
                 (user_id, target, now),
             ).fetchone()
-        return dict(job), dict(item) if item else None
+        job = dict(job) | {"name": user["listenbrainz_name"]}
+        return job, dict(item) if item else None
 
     def save_page(self, job, rows, total):
         user_id, target = job["user_id"], job["target"]
@@ -39,7 +42,8 @@ class ImportRepository:
             # Pause/relink during a read must not advance its cursor.
             if not self.active(connection, job):
                 return True
-            for artist, title in rows:
+            for row in rows:
+                artist, title = row["artist"], row["title"]
                 key = recording_key(artist, title)
                 removed = connection.execute(
                     "SELECT 1 FROM love_removals WHERE user_id=? "
@@ -114,7 +118,7 @@ class ImportRepository:
                     job["revision"],
                 ),
             ).fetchone()
-            and self.lastfm_user(connection, job["user_id"], job["target"])
+            and self.current_user(connection, job["user_id"], job["target"])
         )
 
     def resolved(self, job, item, state, error, song_id):

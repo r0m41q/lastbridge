@@ -6,22 +6,17 @@ from lastbridge.shared.errors import StorageError
 logger = logging.getLogger(__name__)
 
 
-def always():
-    return True
-
-
-async def run(service, operation, ready=always):
+async def run(service, operation):
     recover = False
     while True:
         service.wake.clear()
         try:
-            if ready():
-                if recover and operation == service.deliver_one:
-                    service.repository.recover_delivery()
-                if recover and operation == service.love_one:
-                    service.repository.recover_loves()
-                recover = False
-                await operation()
+            if recover and operation == service.deliver_one:
+                service.repository.recover_delivery()
+            if recover and operation == service.love_one:
+                service.repository.recover_loves()
+            recover = False
+            await operation()
         except StorageError, OSError:
             logger.warning("Listen sync storage unavailable; retrying")
             recover = True

@@ -48,18 +48,26 @@ class CorrectionRepository(ReviewUndoRepository):
             row = connection.execute(
                 "SELECT l.* FROM loved_items l JOIN love_imports i "
                 "ON i.user_id=l.user_id AND i.target=l.target "
-                "JOIN users u ON u.id=l.user_id WHERE l.user_id=? "
-                "AND l.recording_key=? AND u.link_status='linked' "
-                "AND lower(u.lastfm_name)=l.target "
+                "WHERE l.user_id=? AND l.recording_key=? AND l.target=? "
                 "AND (l.state!='skipped' OR l.review_skipped=1) "
                 "AND NOT EXISTS (SELECT 1 FROM love_removals r "
                 "WHERE r.user_id=l.user_id "
                 "AND r.recording_key=l.recording_key)",
-                (user_id, key),
+                (user_id, key, self.love_target(connection, user_id)),
             ).fetchone()
             if row:
                 return dict(row) | {"kind": kind, "key": key}
         raise CatalogError(70, "Saved recording not found")
+
+    @staticmethod
+    def love_target(connection, user_id):
+        """The linked ListenBrainz account whose loves are reviewable."""
+        row = connection.execute(
+            "SELECT listenbrainz_name FROM users WHERE id=? "
+            "AND link_status='linked'",
+            (user_id,),
+        ).fetchone()
+        return (row[0] or "").casefold() if row else ""
 
     def recording_review(self, user_id, kind, key):
         with self.database.connection() as connection:
@@ -235,16 +243,15 @@ class CorrectionRepository(ReviewUndoRepository):
                     "l.state,"
                     "l.review_skipped,l.error FROM loved_items l "
                     "JOIN love_imports i ON i.user_id=l.user_id "
-                    "AND i.target=l.target JOIN users u ON u.id=l.user_id "
-                    "WHERE l.user_id=? AND u.link_status='linked' "
-                    "AND lower(u.lastfm_name)=l.target "
+                    "AND i.target=l.target "
+                    "WHERE l.user_id=? AND l.target=? "
                     "AND (l.state='unmatched' OR l.review_skipped=1 "
                     "OR (l.state='matched' AND l.manual_song_id IS NOT NULL)) "
                     "AND NOT EXISTS (SELECT 1 FROM love_removals r "
                     "WHERE r.user_id=l.user_id "
                     "AND r.recording_key=l.recording_key) "
                     "ORDER BY l.artist,l.title,l.recording_key",
-                    (user_id,),
+                    (user_id, self.love_target(connection, user_id)),
                 )
             ]
 

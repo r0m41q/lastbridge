@@ -16,7 +16,6 @@ RECHECKS_PER_RUN = 20
 FOLLOW_UPS = (120, 600)
 # Listens fetched for one play: the play itself and its neighbours.
 LISTENS_PER_CHECK = 5
-WAITING = "Waiting for a play of this song to reach ListenBrainz."
 
 
 def latest_plays(plays):

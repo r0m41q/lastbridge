@@ -8,6 +8,7 @@ pytest_plugins = (
     "support.library",
     "support.history",
     "support.sync",
+    "support.listen_check",
     "support.radio",
     "support.mixes",
     "support.imports",

@@ -3,11 +3,11 @@ import time
 from lastbridge.features.listen_sync.application.ports import (
     CatalogAccess,
     LibraryAccess,
-    SyncProvider,
+    ListenProvider,
     SyncStore,
 )
 from lastbridge.shared.errors import CatalogError, ProviderError
-from lastbridge.shared.lastfm import LastfmRequestError
+from lastbridge.shared.listening import ListenError
 
 
 class LovedImports:
@@ -16,13 +16,13 @@ class LovedImports:
         repository: SyncStore,
         catalog: CatalogAccess,
         library: LibraryAccess,
-        remote: SyncProvider,
+        listens: ListenProvider,
     ):
-        self.repository, self.catalog, self.library, self.remote = (
+        self.repository, self.catalog, self.library, self.listens = (
             repository,
             catalog,
             library,
-            remote,
+            listens,
         )
 
     async def import_one(self):
@@ -38,13 +38,14 @@ class LovedImports:
                 job["total_pages"] is None
                 or job["next_page"] <= job["total_pages"]
             ):
-                rows, total = await self.remote.loved(
-                    job["target"], job["next_page"]
+                # Public feedback pages; the import needs no token.
+                rows, total = await self.listens.loves(
+                    job["name"], job["next_page"]
                 )
                 self.repository.save_page(job, rows, total)
             else:
                 self.repository.finish_import(job)
-        except LastfmRequestError as error:
+        except ListenError as error:
             self.repository.fail_import(job, now, error)
         return True
 

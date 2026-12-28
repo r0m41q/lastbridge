@@ -40,7 +40,7 @@ def assert_listenbrainz_schema(store):
             "recording_mbid",
             "checked",
         } == columns(connection, "listen_recordings")
-        assert "sent_msid" in columns(connection, "love_outbox")
+        assert {"sent_msid", "album"} <= columns(connection, "love_outbox")
         assert (
             connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         )
@@ -89,6 +89,7 @@ def test_version_25_database_gains_listen_check_schema(tmp_path):
     with store.repository.database.transaction() as connection:
         connection.execute("DROP TABLE listen_recordings")
         connection.execute("ALTER TABLE love_outbox DROP COLUMN sent_msid")
+        connection.execute("ALTER TABLE love_outbox DROP COLUMN album")
         connection.execute(
             "INSERT INTO love_outbox(user_id,target,recording_key,artist,"
             "title,enabled,updated) VALUES(1,'listener','key','A','T',1,0)"
@@ -99,7 +100,7 @@ def test_version_25_database_gains_listen_check_schema(tmp_path):
     with migrated.repository.database.connection() as connection:
         love = connection.execute("SELECT * FROM love_outbox").fetchone()
         assert (love["recording_key"], love["state"]) == ("key", "pending")
-        assert love["sent_msid"] is None
+        assert love["sent_msid"] is None and love["album"] is None
         assert not connection.execute(
             "SELECT 1 FROM listen_recordings"
         ).fetchall()

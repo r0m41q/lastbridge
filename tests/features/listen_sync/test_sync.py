@@ -14,11 +14,13 @@ from support.build_accounts import make_accounts
 from support.build_catalog import make_catalog
 from support.catalog import SONG, body, get, search
 from support.sync import (
+    EXPIRES,
     deliver,
     due,
     import_steps,
+    import_transport,
     listen_transport,
-    page,
+    loves,
     report,
     rows,
     run,
@@ -27,17 +29,22 @@ from support.sync import (
 )
 
 from lastbridge.app import create_app
+from lastbridge.bootstrap import Providers
 from lastbridge.config import Settings
 from lastbridge.features.accounts.application.tokens import seal
 from lastbridge.features.catalog.application.service import (
     Catalog as CatalogService,
 )
 from lastbridge.providers.agent import USER_AGENT
-from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.listenbrainz.client import SUBMISSION_VERSION
 from lastbridge.shared.errors import CatalogError
 from lastbridge.shared.listening import ListenError
 from lastbridge.shared.recordings import recording_key
+
+
+def pages(fake):
+    """The loves pages the import asked ListenBrainz for."""
+    return [call.args for call in fake.methods("loves")]
 
 
 def test_reports_deduplicate_atomically_and_keep_private_history(sync_service):
@@ -509,35 +516,28 @@ def test_different_linked_account_never_receives_old_scrobbles(
 
 
 def test_paginated_import_matches_privately_and_resumes_after_pause(
-    sync_service,
+    sync_service, fake_listenbrainz
 ):
     service = sync_service
     app = service[1]
     app.state.services.sync.control(uid(service, "alice"), "pause")
     track = (SONG["artists"][0]["name"], SONG["title"])
-    seen = []
-
-    def handler(request):
-        assert request.url.params["method"] == "user.getLovedTracks"
-        current = int(request.url.params["page"])
-        seen.append(current)
-        return httpx.Response(
-            200,
-            json=page(
-                [track] if current == 1 else [track, ("Nobody", "Missing")],
-                current,
-                2,
-            ),
-        )
-
-    import_steps(service, handler)
-    assert seen == [1] and rows(service, "love_imports")[0]["next_page"] == 2
+    fake_listenbrainz.default(
+        "loves",
+        lambda name, current: loves(
+            [track] if current == 1 else [track, ("Nobody", "Missing")], 2
+        ),
+    )
+    import_steps(service)
+    assert pages(fake_listenbrainz) == [("admin-lb", 1)]
+    assert rows(service, "love_imports")[0]["next_page"] == 2
     app.state.services.sync.control(uid(service), "pause")
-    import_steps(service, handler, 2)
-    assert seen == [1] and not app.state.services.library.stars(uid(service))
+    import_steps(service, 2)
+    assert pages(fake_listenbrainz) == [("admin-lb", 1)]
+    assert not app.state.services.library.stars(uid(service))
     app.state.services.sync.control(uid(service), "resume")
-    import_steps(service, handler, 6)
-    assert seen == [1, 2]
+    import_steps(service, 6)
+    assert pages(fake_listenbrainz) == [("admin-lb", 1), ("admin-lb", 2)]
     job, counts, items, _ = app.state.services.sync.snapshot(uid(service))
     assert job["state"] == "complete" and counts == {
         "matched": 1,
@@ -548,6 +548,7 @@ def test_paginated_import_matches_privately_and_resumes_after_pause(
     assert not app.state.services.library.stars(uid(service, "alice"))
     assert len(app.state.services.library.downloads(uid(service))) == 1
     assert not app.state.services.audio.provider.calls
+    assert {call.method for call in fake_listenbrainz.calls} == {"loves"}
     run(service, app.state.services.library.process_one)
     assert (
         app.state.services.library.downloads(uid(service))[0]["state"]
@@ -556,21 +557,18 @@ def test_paginated_import_matches_privately_and_resumes_after_pause(
 
 
 def test_refresh_keeps_local_removals_and_allows_explicit_reheart(
-    sync_service,
+    sync_service, fake_listenbrainz
 ):
     service = sync_service
     app = service[1]
     app.state.services.sync.control(uid(service, "alice"), "pause")
     track = (SONG["artists"][0]["name"], SONG["title"])
-
-    def handler(request):
-        return httpx.Response(200, json=page([track]))
-
-    import_steps(service, handler, 3)
+    fake_listenbrainz.default("loves", loves([track]))
+    import_steps(service, 3)
     song = app.state.services.library.collection(uid(service))["song"][0]
     assert body(get(service, "unstar", id=song["id"]))["status"] == "ok"
     app.state.services.sync.control(uid(service), "refresh")
-    import_steps(service, handler, 3)
+    import_steps(service, 3)
     assert app.state.services.library.stars(uid(service)) == {}
     assert app.state.services.sync.snapshot(uid(service))[1] == {"skipped": 1}
     assert rows(service, "love_removals")[0]["recording_key"] == recording_key(
@@ -579,6 +577,112 @@ def test_refresh_keeps_local_removals_and_allows_explicit_reheart(
     get(service, "star", id=song["id"])
     assert len(app.state.services.library.stars(uid(service))) == 1
     assert not rows(service, "love_removals")
+
+
+def test_first_import_after_linking_saves_matches_without_sending_loves(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    services = service[1].state.services
+    services.sync.control(uid(service, "alice"), "pause")
+    tracks = [("Daft Punk", f"Love {number}") for number in range(120)]
+    fake_listenbrainz.default(
+        "loves",
+        lambda name, current: loves(
+            tracks[(current - 1) * 100: current * 100], 2
+        ),
+    )
+    documents = {
+        title: services.catalog.song(
+            SONG | {"videoId": f"love{number:07d}", "title": title}
+        )
+        for number, (_, title) in enumerate(tracks)
+    }
+
+    async def match(artist, title):
+        return documents[title]
+
+    services.catalog.match_loved = match
+    import_steps(service, 123)
+    job, counts, _, _ = services.sync.snapshot(uid(service))
+    assert (job["state"], job["fetched"], job["total_pages"]) == (
+        "complete",
+        120,
+        2,
+    )
+    assert counts == {"matched": 120}
+    assert pages(fake_listenbrainz) == [("admin-lb", 1), ("admin-lb", 2)]
+    assert set(services.library.stars(uid(service))) == {
+        document["id"] for document in documents.values()
+    }
+    assert not rows(service, "love_outbox")
+    assert {call.method for call in fake_listenbrainz.calls} == {"loves"}
+
+
+def test_previously_removed_recording_is_not_imported_again(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    services = service[1].state.services
+    services.sync.control(uid(service, "alice"), "pause")
+    track = (SONG["artists"][0]["name"], SONG["title"])
+    # Removed from the library before the upgrade.
+    with services.database.transaction() as connection:
+        connection.execute(
+            "INSERT INTO love_removals VALUES(?,?)",
+            (uid(service), recording_key(*track)),
+        )
+    fake_listenbrainz.default("loves", loves([track]))
+    import_steps(service, 3)
+    job, counts, items, _ = services.sync.snapshot(uid(service))
+    assert job["state"] == "complete" and counts == {"skipped": 1}
+    assert items[0]["title"] == SONG["title"]
+    assert services.library.stars(uid(service)) == {}
+    assert not rows(service, "love_outbox")
+    # Skipped without looking the song up.
+    assert not service[2].calls
+
+
+def test_import_reads_public_feedback_pages_of_one_hundred(sync_service):
+    service = sync_service
+    services = service[1].state.services
+    services.sync.control(uid(service, "alice"), "pause")
+    seen = []
+
+    def handler(request):
+        assert "Authorization" not in request.headers
+        assert request.headers["User-Agent"] == USER_AGENT
+        offset = int(request.url.params["offset"])
+        seen.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(
+            200,
+            json={
+                "feedback": [
+                    {
+                        "score": 1,
+                        "track_metadata": {
+                            "artist_name": "Nobody",
+                            "track_name": f"Missing {offset}",
+                        },
+                    }
+                ],
+                "total_count": 150,
+                "offset": offset,
+                "count": 1,
+            },
+        )
+
+    import_transport(service, handler, 3)
+    path = "/1/feedback/user/admin-lb/get-feedback"
+    assert seen == [
+        (
+            path,
+            {"score": "1", "metadata": "true", "count": "100", "offset": off},
+        )
+        for off in ("0", "100")
+    ]
+    job, counts, _, _ = services.sync.snapshot(uid(service))
+    assert (job["next_page"], job["total_pages"], job["fetched"]) == (3, 2, 2)
 
 
 def test_conservative_match_refuses_versions_covers_and_ambiguity(
@@ -680,7 +784,7 @@ def test_v3_migration_preserves_favorites_credentials_and_audio_intent(
 
 
 def test_pause_and_refresh_during_page_read_do_not_advance_cursor(
-    sync_service,
+    sync_service, fake_listenbrainz
 ):
     service = sync_service
     sync = service[1].state.services.sync
@@ -689,23 +793,49 @@ def test_pause_and_refresh_during_page_read_do_not_advance_cursor(
     for action in ("pause", "refresh"):
         sync.control(uid(service), "resume")
 
-        def handler(request, action=action):
+        def during(name, current, action=action):
             sync.control(uid(service), action)
-            return httpx.Response(200, json=page([("Artist", "Track")]))
+            return loves([("Artist", "Track")])
 
-        import_steps(service, handler)
+        fake_listenbrainz.respond("loves", during)
+        import_steps(service)
         assert sync.snapshot(uid(service))[0]["next_page"] == 1
         assert not rows(service, "loved_items")
 
 
-def test_import_outage_keeps_cursor_and_retries_after_restart(sync_service):
+def test_link_revoked_during_page_read_does_not_advance_cursor(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    services = service[1].state.services
+    services.sync.control(uid(service, "alice"), "pause")
+
+    def revoked(name, current):
+        with services.database.transaction() as connection:
+            connection.execute(
+                "UPDATE users SET link_status='relink' WHERE id=?",
+                (uid(service),),
+            )
+        return loves([("Artist", "Track")])
+
+    fake_listenbrainz.respond("loves", revoked)
+    import_steps(service)
+    assert services.sync.snapshot(uid(service))[0]["next_page"] == 1
+    assert not rows(service, "loved_items")
+
+
+def test_import_outage_keeps_cursor_and_retries_after_restart(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     sync = service[1].state.services.sync
     sync.control(uid(service, "alice"), "pause")
-    import_steps(service, lambda r: httpx.Response(503, json={"error": 11}))
+    fake_listenbrainz.respond("loves", ListenError("pending", 503))
+    import_steps(service)
     job = sync.snapshot(uid(service))[0]
     assert job["next_page"] == 1 and job["state"] == "active"
-    assert job["error"] and job["next_attempt"] > time.time()
+    assert job["error"] == str(ListenError("pending", 503))
+    assert job["next_attempt"] > time.time()
     reopened = make_accounts(service[1].state.config.data_dir)
     with reopened.repository.database.connection() as connection:
         assert (
@@ -715,23 +845,33 @@ def test_import_outage_keeps_cursor_and_retries_after_restart(sync_service):
             ).fetchone()[0]
             == 1
         )
-    import_steps(
-        service, lambda r: httpx.Response(200, json=page([], total=0)), 2
-    )
+    import_steps(service, 2)
     assert sync.snapshot(uid(service))[0]["state"] == "complete"
 
 
-def test_pause_or_unlike_during_matching_cannot_add_an_import(sync_service):
+def test_rejected_import_page_pauses_the_import(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    sync = service[1].state.services.sync
+    sync.control(uid(service, "alice"), "pause")
+    fake_listenbrainz.respond("loves", ListenError("failed", 400))
+    import_steps(service)
+    job = sync.snapshot(uid(service))[0]
+    assert (job["state"], job["next_page"]) == ("paused", 1)
+    assert job["error"] == str(ListenError("failed", 400))
+
+
+def test_pause_or_unlike_during_matching_cannot_add_an_import(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     app = service[1]
     sync = app.state.services.sync
     sync.control(uid(service, "alice"), "pause")
     track = (SONG["artists"][0]["name"], SONG["title"])
-
-    def handler(request):
-        return httpx.Response(200, json=page([track]))
-
-    import_steps(service, handler)
+    fake_listenbrainz.default("loves", loves([track]))
+    import_steps(service)
     song = app.state.services.catalog.song(SONG)
 
     async def paused(artist, title):
@@ -739,7 +879,7 @@ def test_pause_or_unlike_during_matching_cannot_add_an_import(sync_service):
         return song
 
     app.state.services.catalog.match_loved = paused
-    import_steps(service, handler)
+    import_steps(service)
     assert app.state.services.library.stars(uid(service)) == {}
     assert sync.snapshot(uid(service))[1] == {"pending": 1}
     sync.control(uid(service), "resume")
@@ -751,7 +891,7 @@ def test_pause_or_unlike_during_matching_cannot_add_an_import(sync_service):
         return song
 
     app.state.services.catalog.match_loved = removed
-    import_steps(service, handler)
+    import_steps(service)
     assert app.state.services.library.stars(uid(service)) == {}
     assert sync.snapshot(uid(service))[1] == {"skipped": 1}
 
@@ -849,22 +989,23 @@ def test_older_pending_report_holds_later_reports_but_not_other_user(
     "payload",
     [
         {},
-        {"lovedtracks": []},
-        page([], current=2),
+        {"feedback": [], "total_count": 1},
+        {"feedback": [], "total_count": 1, "offset": 100},
+        {"feedback": "none", "total_count": 1, "offset": 0},
+        {"feedback": [], "total_count": -1, "offset": 0},
+        {"feedback": [None], "total_count": 1, "offset": 0},
         {
-            "lovedtracks": {
-                "@attr": {"page": 1, "totalPages": 1},
-                "track": [None],
-            }
+            "feedback": [{"score": -1, "track_metadata": {}}],
+            "total_count": 1,
+            "offset": 0,
         },
-        page([("Artist", "Track")], total=0),
     ],
 )
 def test_malformed_import_page_never_advances_cursor(sync_service, payload):
     service = sync_service
     sync = service[1].state.services.sync
     sync.control(uid(service, "alice"), "pause")
-    import_steps(service, lambda r: httpx.Response(200, json=payload))
+    import_transport(service, lambda r: httpx.Response(200, json=payload))
     assert sync.snapshot(uid(service))[0]["next_page"] == 1
     assert sync.snapshot(uid(service))[0]["error"]
     assert not rows(service, "loved_items")
@@ -889,39 +1030,33 @@ def test_short_recordings_count_locally_without_delivery(
 def test_background_import_bootstraps_existing_link_and_resumes_disk_cursor(
     tmp_path,
     monkeypatch,
+    fake_listenbrainz,
 ):
     directory = tmp_path / "data"
     store = make_accounts(directory)
     store.create_user("admin", PASSWORD, bootstrap=True)
     with store.repository.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='admin-fm',lastfm_secret=?,"
-            "link_status='linked'",
-            (store.encrypt("session"),),
+            "UPDATE users SET listenbrainz_name='Admin-LB',"
+            "listenbrainz_tokens=?,link_status='linked'",
+            (
+                seal(
+                    store.credentials,
+                    {"access": "a", "refresh": "r", "expires": EXPIRES},
+                ),
+            ),
         )
-    calls = []
-
-    async def loved(self, client, name, current):
-        calls.append(current)
-        return [("Missing", "No match")], 2
+    fake_listenbrainz.default(
+        "loves", lambda name, current: loves([("Missing", "No match")], 2)
+    )
 
     async def unavailable(self, artist, title):
         raise CatalogError()
 
-    monkeypatch.setattr(Lastfm, "loved", loved)
     monkeypatch.setattr(CatalogService, "match_loved", unavailable)
-
-    async def empty_taste(self, client, method, **parameters):
-        return []
-
-    monkeypatch.setattr(Lastfm, "taste_rows", empty_taste)
-    settings = Settings(
-        _env_file=None,
-        data_dir=directory,
-        lastfm_api_key="1" * 32,
-        lastfm_api_secret="2" * 32,
-    )
-    with TestClient(create_app(settings)) as client:
+    settings = Settings(_env_file=None, data_dir=directory)
+    providers = Providers(listenbrainz=fake_listenbrainz)
+    with TestClient(create_app(settings, providers=providers)) as client:
 
         async def first_page():
             for _ in range(100):
@@ -935,13 +1070,14 @@ def test_background_import_bootstraps_existing_link_and_resumes_disk_cursor(
 
         client.portal.call(first_page)
         client.app.state.services.sync.control(1, "pause")
-    assert calls == [1]
-    with TestClient(create_app(settings)) as client:
+    # The import asks for the account as ListenBrainz spells it.
+    assert pages(fake_listenbrainz) == [("Admin-LB", 1)]
+    with TestClient(create_app(settings, providers=providers)) as client:
         assert (
             client.app.state.services.sync.snapshot(1)[0]["state"] == "paused"
         )
         assert client.app.state.services.sync.snapshot(1)[0]["next_page"] == 2
-        assert calls == [1]
+        assert pages(fake_listenbrainz) == [("Admin-LB", 1)]
         client.app.state.services.sync.control(1, "resume")
 
         async def second_page():
@@ -955,7 +1091,7 @@ def test_background_import_bootstraps_existing_link_and_resumes_disk_cursor(
             raise AssertionError("Import did not resume its saved cursor")
 
         client.portal.call(second_page)
-        assert calls == [1, 2]
+        assert pages(fake_listenbrainz) == [("Admin-LB", 1), ("Admin-LB", 2)]
 
 
 def test_actual_background_delivery_wakes_after_report(

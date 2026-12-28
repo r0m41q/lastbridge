@@ -16,20 +16,6 @@ class DeliveryRepository:
             return None
         return dict(user)
 
-    def lastfm_user(self, connection, user_id, target):
-        """The user while still linked to the Last.fm account target."""
-        user = connection.execute(
-            "SELECT * FROM users WHERE id=?", (user_id,)
-        ).fetchone()
-        if (
-            user is None
-            or user["link_status"] != "linked"
-            or (user["lastfm_name"] or "").casefold() != target
-            or not user["lastfm_secret"]
-        ):
-            return None
-        return dict(user)
-
     def claim_delivery(self):
         with self.database.transaction() as connection:
             # Preserve ordering within each account while other users advance.
@@ -72,14 +58,6 @@ class DeliveryRepository:
                 "WHERE id=? AND link_status='linked' "
                 "AND listenbrainz_tokens=?",
                 (user["id"], user["listenbrainz_tokens"]),
-            )
-
-    def invalidate_lastfm(self, user):
-        with self.database.transaction() as connection:
-            connection.execute(
-                "UPDATE users SET link_status='relink',lastfm_secret=NULL "
-                "WHERE id=? AND lastfm_secret=?",
-                (user["id"], user["lastfm_secret"]),
             )
 
     def complete_delivery(self, job, state, error):

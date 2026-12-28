@@ -17,24 +17,29 @@ from support.catalog import get, search
 EXPIRES = 4_000_000_000
 
 
-def page(tracks, current=1, total=1):
-    return {
-        "lovedtracks": {
-            "@attr": {"page": str(current), "totalPages": str(total)},
-            "track": [
-                {"artist": {"name": artist}, "name": title}
-                for artist, title in tracks
-            ],
-        }
-    }
+def loves(tracks, pages=1):
+    """One page of ListenBrainz loves, as ListenBrainz.loves returns it."""
+    return (
+        [
+            {
+                "artist": artist,
+                "title": title,
+                "album": None,
+                "recording_mbid": None,
+                "recording_msid": None,
+            }
+            for artist, title in tracks
+        ],
+        pages,
+    )
 
 
 @pytest.fixture
 def sync_service(tmp_path, monkeypatch, fake_listenbrainz):
     """admin and alice, linked to ListenBrainz as admin-lb and alice-lb.
 
-    Their Last.fm links (admin-fm, alice-fm) still serve loves and the
-    loved-track import.
+    Their Last.fm links (admin-fm, alice-fm) remain for the features that
+    have not moved to ListenBrainz yet.
     """
 
     async def taste_rows(self, client, method, **parameters):
@@ -135,14 +140,26 @@ def listen_transport(service, handler):
     return run(service, scenario)
 
 
-def love_steps(service, handler, count=1):
+def love_steps(service, count=1):
+    for _ in range(count):
+        run(service, service[1].state.services.sync.love_one)
+
+
+def love_transport(service, handler, count=1):
+    """Send love changes through the real ListenBrainz client."""
+
     async def scenario():
+        loves = service[1].state.services.sync.love_delivery
+        fake = loves.listens
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler)
         ) as client:
-            service[1].state.services.sync.remote.client = client
-            for _ in range(count):
-                await service[1].state.services.sync.love_one()
+            loves.listens = ListenBrainz(client, Limiter(interval=0))
+            try:
+                for _ in range(count):
+                    await loves.deliver_one()
+            finally:
+                loves.listens = fake
 
     return run(service, scenario)
 
@@ -158,14 +175,27 @@ def report(service, song=None, **params):
     )
 
 
-def import_steps(service, handler, count=1):
+def import_steps(service, count=1):
+    for _ in range(count):
+        due(service)
+        run(service, service[1].state.services.sync.import_one)
+
+
+def import_transport(service, handler, count=1):
+    """Run loves-import steps through the real ListenBrainz client."""
+
     async def scenario():
+        imports = service[1].state.services.sync.imports
+        fake = imports.listens
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler)
         ) as client:
-            service[1].state.services.sync.remote.client = client
-            for _ in range(count):
-                due(service)
-                await service[1].state.services.sync.import_one()
+            imports.listens = ListenBrainz(client, Limiter(interval=0))
+            try:
+                for _ in range(count):
+                    due(service)
+                    await imports.import_one()
+            finally:
+                imports.listens = fake
 
     run(service, scenario)

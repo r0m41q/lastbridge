@@ -1,6 +1,7 @@
 """Scripted ListenBrainz client for feature tests; no network calls."""
 
 import copy
+import inspect
 from dataclasses import dataclass, field
 
 import pytest
@@ -41,7 +42,7 @@ class Script:
 class FakeListenBrainz:
     """Same methods as ListenBrainz. Results come from respond() queues,
     then from defaults. A result may be a value, an exception (raised) or
-    a function of the call's arguments."""
+    a function of the call's arguments, which may be async."""
 
     def __init__(self, priority="background", script=None):
         self.priority = priority
@@ -76,6 +77,8 @@ class FakeListenBrainz:
             raise copy.copy(result)
         if callable(result):
             result = result(*args, **kwargs)
+            if inspect.isawaitable(result):
+                result = await result
             if isinstance(result, BaseException):
                 raise result
         return copy.deepcopy(result)

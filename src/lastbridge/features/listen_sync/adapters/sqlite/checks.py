@@ -1,4 +1,5 @@
-from lastbridge.features.listen_sync.domain.checks import WAITING
+from lastbridge.features.listen_sync.adapters.sqlite.loves import release
+from lastbridge.features.listen_sync.domain.loves import WAITING
 
 LINKED = (
     "link_status='linked' AND listenbrainz_tokens IS NOT NULL "
@@ -100,6 +101,7 @@ class CheckRepository:
                     "checked=excluded.checked",
                     values,
                 )
+                release(connection, user_id, target, play["recording_key"])
                 return
             # A missing play keeps an earlier listen ID, and the play it was
             # found on, so the listens link still opens a real listen.

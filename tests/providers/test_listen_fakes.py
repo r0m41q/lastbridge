@@ -94,6 +94,25 @@ def test_fake_listenbrainz_scripts_results_and_records_priority(
         fake.respond("scrobble", None)
 
 
+def test_fake_listenbrainz_awaits_async_results(fake_listenbrainz):
+    async def answer(token, score, **ids):
+        await asyncio.sleep(0)
+        return ListenError("blocked", 401) if score else None
+
+    fake_listenbrainz.default("set_feedback", answer)
+
+    async def scenario():
+        cleared = await fake_listenbrainz.set_feedback(
+            "t", 0, recording_mbid="r"
+        )
+        assert cleared is None
+        with pytest.raises(ListenError) as error:
+            await fake_listenbrainz.set_feedback("t", 1, recording_msid="m")
+        return error.value.state
+
+    assert asyncio.run(scenario()) == "blocked"
+
+
 def test_fake_listenbrainz_returns_copies(fake_listenbrainz):
     rows = [{"title": "Roads"}]
     fake_listenbrainz.default("playlist", rows)

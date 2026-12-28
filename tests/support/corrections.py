@@ -2,9 +2,11 @@ import copy
 
 import pytest
 
+from lastbridge.features.accounts.application.tokens import seal
 from support.catalog import SONG
 from support.imports import browser
 from support.library import user_id
+from support.sync import EXPIRES
 
 ALTERNATE = "newaudio123"
 
@@ -16,9 +18,15 @@ def correction_service(saved_service):
     services = service[1].state.services
     with services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='lastfm-admin',lastfm_secret=?,"
-            "listenbrainz_name='listener-admin' WHERE username='admin'",
-            (services.credentials.encrypt("test-session"),),
+            "UPDATE users SET listenbrainz_name='listener-admin',"
+            "listenbrainz_tokens=?,link_status='linked' "
+            "WHERE username='admin'",
+            (
+                seal(
+                    services.credentials,
+                    {"access": "a", "refresh": "r", "expires": EXPIRES},
+                ),
+            ),
         )
     original = catalog.song(SONG)
     state = {
@@ -76,7 +84,7 @@ def choose_recording(
 
 
 def import_love(
-    service, artist="Last.fm artist", title="Missing song", song_id=None
+    service, artist="ListenBrainz artist", title="Missing song", song_id=None
 ):
     from lastbridge.shared.recordings import recording_key
 
@@ -90,7 +98,7 @@ def import_love(
             "title,state,song_id) VALUES(?,?,?,?,?,?,?)",
             (
                 account["id"],
-                account["lastfm_name"].casefold(),
+                account["listenbrainz_name"].casefold(),
                 key,
                 artist,
                 title,
