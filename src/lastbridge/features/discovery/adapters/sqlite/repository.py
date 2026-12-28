@@ -105,15 +105,17 @@ class MixRepository:
                     (user_id,),
                 )
             ]
+            # Play history is the user's own, whichever listening account
+            # each report was for.
             recent = [
                 json.loads(r[0])
                 for r in connection.execute(
                     "SELECT c.document FROM scrobbles s JOIN catalog "
                     "c ON c.id=s.song_id "
-                    "WHERE s.user_id=? AND s.target=? AND s.duration>30 "
+                    "WHERE s.user_id=? AND s.duration>30 "
                     "GROUP BY c.id ORDER BY max(s.timestamp) "
                     "DESC,c.id LIMIT 50",
-                    (user_id, target),
+                    (user_id,),
                 )
             ]
             loved = [
@@ -138,9 +140,8 @@ class MixRepository:
                 )
             }
             for r in connection.execute(
-                "SELECT DISTINCT artist,title FROM scrobbles WHERE "
-                "user_id=? AND target=?",
-                (user_id, target),
+                "SELECT DISTINCT artist,title FROM scrobbles WHERE user_id=?",
+                (user_id,),
             ):
                 known.add(key(r))
             # Include all retained songs, even beyond the bounded seed sample.

@@ -1,4 +1,4 @@
-from lastbridge.features.lastfm_sync.domain.reporting import initial_state
+from lastbridge.features.listen_sync.domain.reporting import initial_state
 from lastbridge.shared.errors import CatalogError
 
 
@@ -9,41 +9,43 @@ class ReportRepository:
             user = connection.execute(
                 "SELECT * FROM users WHERE id=?", (user_id,)
             ).fetchone()
-            if (
-                not user
-                or not user["lastfm_name"]
-                or not user["lastfm_secret"]
-            ):
+            if not user or user["link_status"] != "linked":
                 return
-            target = user["lastfm_name"].casefold()
-            connection.execute(
-                "INSERT INTO love_imports(user_id,target) VALUES(?,?) "
-                "ON CONFLICT(user_id) DO UPDATE SET target=excluded.target,"
-                "state='active',next_page=1,total_pages=NULL,fetched=0,"
-                "next_attempt=0,error=NULL,revision=revision+1 "
-                "WHERE target!=excluded.target",
-                (user_id, target),
-            )
-            connection.execute(
-                "UPDATE scrobbles SET state='pending',"
-                "next_attempt=0,error=NULL "
-                "WHERE user_id=? AND target=? AND state='blocked'",
-                (user_id, target),
-            )
-            connection.execute(
-                "UPDATE love_outbox SET state='pending',"
-                "next_attempt=0,error=NULL "
-                "WHERE user_id=? AND target=? AND state='blocked'",
-                (user_id, target),
-            )
-        return True
+            changed = False
+            if user["listenbrainz_name"] and user["listenbrainz_tokens"]:
+                connection.execute(
+                    "UPDATE scrobbles SET state='pending',"
+                    "next_attempt=0,error=NULL "
+                    "WHERE user_id=? AND target=? AND state='blocked'",
+                    (user_id, user["listenbrainz_name"].casefold()),
+                )
+                changed = True
+            if user["lastfm_name"] and user["lastfm_secret"]:
+                target = user["lastfm_name"].casefold()
+                connection.execute(
+                    "INSERT INTO love_imports(user_id,target) VALUES(?,?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET "
+                    "target=excluded.target,"
+                    "state='active',next_page=1,total_pages=NULL,fetched=0,"
+                    "next_attempt=0,error=NULL,revision=revision+1 "
+                    "WHERE target!=excluded.target",
+                    (user_id, target),
+                )
+                connection.execute(
+                    "UPDATE love_outbox SET state='pending',"
+                    "next_attempt=0,error=NULL "
+                    "WHERE user_id=? AND target=? AND state='blocked'",
+                    (user_id, target),
+                )
+                changed = True
+        return changed or None
 
     def record(self, user, values, prepared, now):
         submission = values.get("submission", "true")
         times = values.get("time", [])
         if submission == "false":
             # Keep a local start marker for clients such as Feishin which omit
-            # time on submissions. This is never sent as a Last.fm now-playing.
+            # time on submissions. This is never sent as a now-playing listen.
             with self.database.transaction() as connection:
                 connection.execute(
                     "DELETE FROM playback_starts WHERE timestamp<?",
@@ -63,9 +65,11 @@ class ReportRepository:
                         ),
                     )
             return
-        target = (user["lastfm_name"] or "").casefold()
+        target = (user["listenbrainz_name"] or "").casefold()
         if not target:
-            raise CatalogError(50, "Link Last.fm before submitting playback")
+            raise CatalogError(
+                50, "Link ListenBrainz before submitting playback"
+            )
         with self.database.transaction() as connection:
             for song, stamp in prepared:
                 if not times:
@@ -166,9 +170,14 @@ class ReportRepository:
                 )
             elif action in ("retry-scrobbles", "retry-uncertain"):
                 user = connection.execute(
-                    "SELECT lastfm_name FROM users WHERE id=?", (user_id,)
+                    "SELECT listenbrainz_name FROM users WHERE id=?",
+                    (user_id,),
                 ).fetchone()
-                target = (user["lastfm_name"] or "").casefold() if user else ""
+                target = (
+                    (user["listenbrainz_name"] or "").casefold()
+                    if user
+                    else ""
+                )
                 states = (
                     ("uncertain",)
                     if action == "retry-uncertain"
@@ -235,7 +244,8 @@ class ReportRepository:
             )
             users = connection.execute(
                 "SELECT id FROM users WHERE link_status='linked' "
-                "AND lastfm_secret IS NOT NULL"
+                "AND (listenbrainz_tokens IS NOT NULL "
+                "OR lastfm_secret IS NOT NULL)"
             ).fetchall()
         return [dict(user) for user in users]
 

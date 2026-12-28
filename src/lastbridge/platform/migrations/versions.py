@@ -14,6 +14,7 @@ from lastbridge.platform.migrations.import_queue import (
     SCHEMA as IMPORT_QUEUE_SCHEMA,
 )
 from lastbridge.platform.migrations.imports import SCHEMA as IMPORT_SCHEMA
+from lastbridge.platform.migrations.listens import SCHEMA as LISTEN_SCHEMA
 from lastbridge.platform.migrations.loves import SCHEMA as LOVE_SCHEMA
 from lastbridge.platform.migrations.lyrics import SCHEMA as LYRICS_SCHEMA
 from lastbridge.platform.migrations.media import SCHEMA as MEDIA_SCHEMA
@@ -58,7 +59,7 @@ SCHEMA = (
 def migrate(database, credentials):
     with database.transaction() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 25:
+        if version > 26:
             raise RuntimeError("Database is newer than this application")
         if version == 0:
             for statement in SCHEMA:
@@ -366,6 +367,20 @@ def migrate(database, credentials):
                     "ALTER TABLE link_flows ADD COLUMN verifier TEXT"
                 )
             connection.execute("PRAGMA user_version=25")
+        if version < 26:
+            for statement in LISTEN_SCHEMA:
+                connection.execute(statement)
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(love_outbox)")
+            }
+            if "sent_msid" not in columns:
+                # The listen ID a love was sent to when ListenBrainz could
+                # not identify the song.
+                connection.execute(
+                    "ALTER TABLE love_outbox ADD COLUMN sent_msid TEXT"
+                )
+            connection.execute("PRAGMA user_version=26")
         check = connection.execute(
             "SELECT value FROM credential_check"
         ).fetchone()[0]

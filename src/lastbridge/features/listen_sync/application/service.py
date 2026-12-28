@@ -1,26 +1,32 @@
 import asyncio
 import contextlib
+import time
 
-from lastbridge.features.lastfm_sync.application.delivery import (
-    ScrobbleDelivery,
+from lastbridge.features.listen_sync.application.checks import (
+    DAY,
+    ListenCheck,
 )
-from lastbridge.features.lastfm_sync.application.imports import LovedImports
-from lastbridge.features.lastfm_sync.application.loves import LoveDelivery
-from lastbridge.features.lastfm_sync.application.ports import (
+from lastbridge.features.listen_sync.application.delivery import (
+    ReportDelivery,
+)
+from lastbridge.features.listen_sync.application.imports import LovedImports
+from lastbridge.features.listen_sync.application.loves import LoveDelivery
+from lastbridge.features.listen_sync.application.ports import (
     CatalogAccess,
     LibraryAccess,
     ListenAuth,
+    ListenProvider,
     SecretCipher,
     SyncProvider,
     SyncStore,
 )
-from lastbridge.features.lastfm_sync.application.reporting import (
+from lastbridge.features.listen_sync.application.reporting import (
     prepare_report,
 )
-from lastbridge.features.lastfm_sync.application.worker import run
+from lastbridge.features.listen_sync.application.worker import run
 
 
-class LastfmSync:
+class ListenSync:
     def __init__(
         self,
         repository: SyncStore,
@@ -28,7 +34,11 @@ class LastfmSync:
         library: LibraryAccess,
         remote: SyncProvider,
         cipher: SecretCipher,
+        listens: ListenProvider,
         auth: ListenAuth,
+        *,
+        inactive_ttl: float = 7 * DAY,
+        clock=time.time,
     ):
         self.repository, self.catalog, self.library, self.remote = (
             repository,
@@ -36,8 +46,13 @@ class LastfmSync:
             library,
             remote,
         )
-        self.auth = auth
-        self.delivery = ScrobbleDelivery(repository, remote, cipher)
+        self.listens, self.auth = listens, auth
+        self.checks = ListenCheck(
+            repository, listens, inactive_ttl=inactive_ttl, clock=clock
+        )
+        self.delivery = ReportDelivery(
+            repository, listens, auth, sent=self.checks.sent
+        )
         self.love_delivery = LoveDelivery(repository, remote, cipher)
         self.imports = LovedImports(repository, catalog, library, remote)
         self.tasks = []
@@ -59,7 +74,10 @@ class LastfmSync:
             self.wake.set()
 
     def control(self, user_id, action):
-        self.repository.control(user_id, action)
+        if action == "check-now":
+            self.checks.request(user_id)
+        else:
+            self.repository.control(user_id, action)
         self.wake.set()
 
     def snapshot(self, user_id):
@@ -68,17 +86,21 @@ class LastfmSync:
     def loves(self, user_id):
         return self.repository.love_reports(user_id)
 
+    def lastfm_ready(self):
+        return self.remote.configured
+
     async def start(self):
         for user in self.repository.startup():
             self.linked(user["id"])
         self.tasks = [
             asyncio.create_task(self.loop(self.deliver_one)),
-            asyncio.create_task(self.loop(self.import_one)),
-            asyncio.create_task(self.loop(self.love_one)),
+            asyncio.create_task(self.loop(self.import_one, self.lastfm_ready)),
+            asyncio.create_task(self.loop(self.love_one, self.lastfm_ready)),
+            asyncio.create_task(self.loop(self.check_one)),
         ]
 
-    async def loop(self, operation):
-        await run(self, operation)
+    async def loop(self, operation, *ready):
+        await run(self, operation, *ready)
 
     async def deliver_one(self):
         return await self.delivery.deliver_one()
@@ -88,6 +110,9 @@ class LastfmSync:
 
     async def love_one(self):
         return await self.love_delivery.deliver_one()
+
+    async def check_one(self):
+        return await self.checks.check_one()
 
     async def close(self):
         for task in self.tasks:

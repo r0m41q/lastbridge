@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from lastbridge.features.lastfm_sync.adapters.browser.views import sync_view
+from lastbridge.features.listen_sync.adapters.browser.views import sync_view
 from lastbridge.transport.browser.dependencies import (
     current_user,
     protected_form,
@@ -18,7 +18,7 @@ async def sync_page(request: Request):
     if user is None:
         return RedirectResponse("/login", status_code=303)
     return render(
-        "lastfm_sync/index.html",
+        "listen_sync/index.html",
         Page("Last.fm sync", "/lastfm/sync", "dashboard"),
         user=user,
         **sync_view(services(request).sync, user),

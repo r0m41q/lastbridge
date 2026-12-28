@@ -12,11 +12,11 @@ from lastbridge.features.administration.adapters.browser.routes import (
 from lastbridge.features.discovery.adapters.browser.routes import (
     router as discovery_router,
 )
-from lastbridge.features.lastfm_sync.adapters.browser.routes import (
-    router as lastfm_sync_router,
-)
 from lastbridge.features.library.adapters.browser.routes import (
     router as library_router,
+)
+from lastbridge.features.listen_sync.adapters.browser.routes import (
+    router as listen_sync_router,
 )
 from lastbridge.features.playlists.adapters.browser.routes import (
     router as playlists_router,
@@ -29,7 +29,7 @@ router = APIRouter()
 router.include_router(administration_router)
 router.include_router(accounts_router)
 router.include_router(library_router)
-router.include_router(lastfm_sync_router)
+router.include_router(listen_sync_router)
 router.include_router(discovery_router)
 router.include_router(playlists_router)
 router.include_router(radio_router)

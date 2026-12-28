@@ -1,4 +1,4 @@
-from lastbridge.features.lastfm_sync.application.ports import (
+from lastbridge.features.listen_sync.application.ports import (
     SecretCipher,
     SyncProvider,
     SyncStore,
@@ -39,6 +39,6 @@ class LoveDelivery:
                 else str(failure)
             )
             if failure.code == 9:
-                self.repository.invalidate(user)
+                self.repository.invalidate_lastfm(user)
         self.repository.complete_love(job, state, error)
         return True

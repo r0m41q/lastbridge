@@ -258,7 +258,8 @@ def test_history_survives_restart_and_account_target_retry(history_service):
     submit(case, 0, 10)
     with service[1].state.services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='new-target' WHERE username='admin'"
+            "UPDATE users SET listenbrainz_name='new-target' "
+            "WHERE username='admin'"
         )
     submit(case, 0, 10)
     submit(case, 0, 20)

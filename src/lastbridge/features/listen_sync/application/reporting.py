@@ -1,6 +1,6 @@
 import time
 
-from lastbridge.features.lastfm_sync.domain.reporting import timestamp
+from lastbridge.features.listen_sync.domain.reporting import timestamp
 from lastbridge.shared.errors import CatalogError
 
 

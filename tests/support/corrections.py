@@ -16,8 +16,8 @@ def correction_service(saved_service):
     services = service[1].state.services
     with services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='lastfm-admin',lastfm_secret=? "
-            "WHERE username='admin'",
+            "UPDATE users SET lastfm_name='lastfm-admin',lastfm_secret=?,"
+            "listenbrainz_name='listener-admin' WHERE username='admin'",
             (services.credentials.encrypt("test-session"),),
         )
     original = catalog.song(SONG)

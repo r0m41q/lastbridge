@@ -56,7 +56,7 @@ class LoveRepository:
             ).fetchone()
             if job is None:
                 return None
-            user = self.current_user(connection, job["user_id"], job["target"])
+            user = self.lastfm_user(connection, job["user_id"], job["target"])
             if user is None:
                 connection.execute(
                     "UPDATE love_outbox SET state='blocked',error="

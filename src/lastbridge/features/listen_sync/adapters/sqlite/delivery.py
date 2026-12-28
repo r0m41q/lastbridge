@@ -3,6 +3,21 @@ import time
 
 class DeliveryRepository:
     def current_user(self, connection, user_id, target):
+        """The user while still linked to the ListenBrainz account target."""
+        user = connection.execute(
+            "SELECT * FROM users WHERE id=?", (user_id,)
+        ).fetchone()
+        if (
+            user is None
+            or user["link_status"] != "linked"
+            or (user["listenbrainz_name"] or "").casefold() != target
+            or not user["listenbrainz_tokens"]
+        ):
+            return None
+        return dict(user)
+
+    def lastfm_user(self, connection, user_id, target):
+        """The user while still linked to the Last.fm account target."""
         user = connection.execute(
             "SELECT * FROM users WHERE id=?", (user_id,)
         ).fetchone()
@@ -35,7 +50,7 @@ class DeliveryRepository:
             if user is None:
                 connection.execute(
                     "UPDATE scrobbles SET state='blocked',error="
-                    "'Relink the original Last.fm account "
+                    "'Relink the original ListenBrainz account "
                     "to send this report.' "
                     "WHERE id=?",
                     (job["id"],),
@@ -49,6 +64,17 @@ class DeliveryRepository:
         return dict(job), dict(user)
 
     def invalidate(self, user):
+        """Ask for a relink, unless the user relinked meanwhile."""
+        with self.database.transaction() as connection:
+            connection.execute(
+                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "listenbrainz_tokens=NULL "
+                "WHERE id=? AND link_status='linked' "
+                "AND listenbrainz_tokens=?",
+                (user["id"], user["listenbrainz_tokens"]),
+            )
+
+    def invalidate_lastfm(self, user):
         with self.database.transaction() as connection:
             connection.execute(
                 "UPDATE users SET link_status='relink',lastfm_secret=NULL "

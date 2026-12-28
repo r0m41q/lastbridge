@@ -1,6 +1,6 @@
 import time
 
-from lastbridge.features.lastfm_sync.application.ports import (
+from lastbridge.features.listen_sync.application.ports import (
     CatalogAccess,
     LibraryAccess,
     SyncProvider,

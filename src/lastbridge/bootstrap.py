@@ -43,13 +43,6 @@ from lastbridge.features.discovery.adapters.sqlite.repository import (
     MixRepository,
 )
 from lastbridge.features.discovery.application.service import Mixes
-from lastbridge.features.lastfm_sync.adapters.sqlite.loves import (
-    LoveIntentWriter,
-)
-from lastbridge.features.lastfm_sync.adapters.sqlite.repository import (
-    SyncRepository,
-)
-from lastbridge.features.lastfm_sync.application.service import LastfmSync
 from lastbridge.features.library.adapters.sqlite.repository import (
     LibraryRepository,
 )
@@ -57,6 +50,13 @@ from lastbridge.features.library.application.corrections import (
     RecordingCorrections,
 )
 from lastbridge.features.library.application.service import Library
+from lastbridge.features.listen_sync.adapters.sqlite.loves import (
+    LoveIntentWriter,
+)
+from lastbridge.features.listen_sync.adapters.sqlite.repository import (
+    SyncRepository,
+)
+from lastbridge.features.listen_sync.application.service import ListenSync
 from lastbridge.features.lyrics.adapters.lrclib.provider import Lrclib
 from lastbridge.features.lyrics.adapters.sqlite.repository import (
     LyricsRepository,
@@ -136,6 +136,8 @@ from lastbridge.platform.database import Database
 from lastbridge.platform.migrations import migrate
 from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.lastfm.session import LastfmSession
+from lastbridge.providers.listenbrainz.client import ListenBrainz
+from lastbridge.providers.listenbrainz.limiter import Limiter
 from lastbridge.providers.metabrainz.oauth import MetaBrainz
 
 
@@ -144,6 +146,8 @@ class Providers:
     metadata: MetadataPort | None = None
     audio: AudioProviderPort | None = None
     metabrainz: MetaBrainz | None = None
+    # Serves background work; ListenBrainz shares one limiter per process.
+    listenbrainz: ListenBrainz | None = None
 
 
 @dataclass(frozen=True)
@@ -162,7 +166,7 @@ class Services:
     metabrainz: MetaBrainz
     listen_auth: ListenTokens
     lyrics: Lyrics
-    sync: LastfmSync
+    sync: ListenSync
     mixes: Mixes
     radio: Radio
     stations: Stations
@@ -268,6 +272,11 @@ async def bootstrap(
         )
         listen_auth = ListenTokens(
             accounts.repository, credentials, metabrainz
+        )
+        listenbrainz = (
+            selected.listenbrainz
+            if selected.listenbrainz is not None
+            else ListenBrainz(client, Limiter(), "background")
         )
         try:
             repository = CatalogRepository(database, client_document)
@@ -405,13 +414,15 @@ async def bootstrap(
             saved_artwork.enrichment = enrichment
             if start_workers:
                 saved_artwork.start()
-        sync = LastfmSync(
+        sync = ListenSync(
             SyncRepository(database),
             catalog,
             library,
             LastfmSession(lastfm, client),
             credentials,
+            listenbrainz,
             listen_auth,
+            inactive_ttl=config.mix_inactive_days * 86400,
         )
         resources.push_async_callback(sync.close)
         mixes = Mixes(

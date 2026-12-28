@@ -1,19 +1,19 @@
-"""Explicit test composition using the production service and adapters."""
-
-from lastbridge.features.lastfm_sync.adapters.sqlite.repository import (
+from lastbridge.features.listen_sync.adapters.sqlite.repository import (
     SyncRepository,
 )
-from lastbridge.features.lastfm_sync.application.service import (
-    LastfmSync as LastfmSyncService,
+from lastbridge.features.listen_sync.application.service import (
+    ListenSync as ListenSyncService,
 )
 from lastbridge.providers.lastfm.session import LastfmSession
 
 
-def make_sync(accounts, catalog, library, lastfm, client):
-    return LastfmSyncService(
+def make_sync(accounts, catalog, library, lastfm, client, listens, auth):
+    return ListenSyncService(
         SyncRepository(accounts.repository.database),
         catalog,
         library,
         LastfmSession(lastfm, client),
         accounts,
+        listens,
+        auth,
     )

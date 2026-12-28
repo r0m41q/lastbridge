@@ -18,7 +18,7 @@ FEATURES = (
     "playlists",
     "discovery",
     "radio",
-    "lastfm_sync",
+    "listen_sync",
     "lyrics",
 )
 

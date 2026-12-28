@@ -5,24 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lastbridge.config import Settings
+from lastbridge.features.accounts.application.tokens import seal
 from lastbridge.providers.lastfm.client import Lastfm
+from lastbridge.providers.listenbrainz.client import ListenBrainz
+from lastbridge.providers.listenbrainz.limiter import Limiter
 from support.accounts import PASSWORD
 from support.application import make_app as create_app
 from support.catalog import get, search
 
-
-def accepted(code=0):
-    return {
-        "scrobbles": {
-            "@attr": {
-                "accepted": str(int(code == 0)),
-                "ignored": str(int(code != 0)),
-            },
-            "scrobble": {
-                "ignoredMessage": {"code": str(code), "#text": "secret"}
-            },
-        }
-    }
+# Access tokens stay valid for the whole test run.
+EXPIRES = 4_000_000_000
 
 
 def page(tracks, current=1, total=1):
@@ -38,7 +30,13 @@ def page(tracks, current=1, total=1):
 
 
 @pytest.fixture
-def sync_service(tmp_path, monkeypatch):
+def sync_service(tmp_path, monkeypatch, fake_listenbrainz):
+    """admin and alice, linked to ListenBrainz as admin-lb and alice-lb.
+
+    Their Last.fm links (admin-fm, alice-fm) still serve loves and the
+    loved-track import.
+    """
+
     async def taste_rows(self, client, method, **parameters):
         return []
 
@@ -50,7 +48,8 @@ def sync_service(tmp_path, monkeypatch):
             public_url="http://testserver",
             lastfm_api_key="1" * 32,
             lastfm_api_secret="2" * 32,
-        )
+        ),
+        listenbrainz=fake_listenbrainz,
     )
     with TestClient(app) as client:
         client.portal.call(app.state.services.radio.close)
@@ -63,10 +62,13 @@ def sync_service(tmp_path, monkeypatch):
             with app.state.services.database.transaction() as connection:
                 connection.execute(
                     "UPDATE users SET lastfm_name=?,lastfm_secret=?,"
+                    "listenbrainz_name=?,listenbrainz_tokens=?,"
                     "link_status='linked' WHERE id=?",
                     (
                         name + "-fm",
                         app.state.services.accounts.encrypt(name + "-session"),
+                        name + "-lb",
+                        tokens(app, name),
                         user["id"],
                     ),
                 )
@@ -75,6 +77,17 @@ def sync_service(tmp_path, monkeypatch):
             )
             app.state.services.sync.linked(user["id"])
         yield client, app, app.state.services.catalog.provider, keys
+
+
+def tokens(app, name):
+    return seal(
+        app.state.services.credentials,
+        {
+            "access": name + "-access",
+            "refresh": name + "-refresh",
+            "expires": EXPIRES,
+        },
+    )
 
 
 def run(service, function, *args):
@@ -99,13 +112,25 @@ def due(service):
         connection.execute("UPDATE scrobbles SET next_attempt=0")
 
 
-def transport(service, handler):
+def deliver(service, count=1):
+    for _ in range(count):
+        run(service, service[1].state.services.sync.deliver_one)
+
+
+def listen_transport(service, handler):
+    """Deliver one report through the real ListenBrainz client."""
+
     async def scenario():
+        sync = service[1].state.services.sync
+        fake = sync.delivery.listens
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler)
         ) as client:
-            service[1].state.services.sync.remote.client = client
-            await service[1].state.services.sync.deliver_one()
+            sync.delivery.listens = ListenBrainz(client, Limiter(interval=0))
+            try:
+                await sync.deliver_one()
+            finally:
+                sync.delivery.listens = fake
 
     return run(service, scenario)
 

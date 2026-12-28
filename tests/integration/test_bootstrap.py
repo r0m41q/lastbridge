@@ -24,18 +24,30 @@ def columns(connection, table):
 
 def assert_listenbrainz_schema(store):
     with store.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 25
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 26
         assert {"listenbrainz_name", "listenbrainz_tokens"} <= columns(
             connection, "users"
         )
         assert "verifier" in columns(connection, "link_flows")
+        assert {
+            "user_id",
+            "target",
+            "recording_key",
+            "artist",
+            "title",
+            "listened_at",
+            "recording_msid",
+            "recording_mbid",
+            "checked",
+        } == columns(connection, "listen_recordings")
+        assert "sent_msid" in columns(connection, "love_outbox")
         assert (
             connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         )
         assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
-def test_fresh_database_is_created_at_version_25(tmp_path):
+def test_fresh_database_is_created_at_version_26(tmp_path):
     assert_listenbrainz_schema(make_accounts(tmp_path))
 
 
@@ -67,6 +79,30 @@ def test_version_24_database_gains_listenbrainz_link_columns(tmp_path):
     assert user["listenbrainz_name"] is None
     assert user["listenbrainz_tokens"] is None
     assert migrated.session(token)["id"] == user["id"]
+    assert_listenbrainz_schema(make_accounts(tmp_path))
+
+
+def test_version_25_database_gains_listen_check_schema(tmp_path):
+    store = make_accounts(tmp_path)
+    store.create_user("admin", PASSWORD, bootstrap=True)
+    # Rebuild the version-25 shape, with a love waiting to be sent.
+    with store.repository.database.transaction() as connection:
+        connection.execute("DROP TABLE listen_recordings")
+        connection.execute("ALTER TABLE love_outbox DROP COLUMN sent_msid")
+        connection.execute(
+            "INSERT INTO love_outbox(user_id,target,recording_key,artist,"
+            "title,enabled,updated) VALUES(1,'listener','key','A','T',1,0)"
+        )
+        connection.execute("PRAGMA user_version=25")
+    migrated = make_accounts(tmp_path)
+    assert_listenbrainz_schema(migrated)
+    with migrated.repository.database.connection() as connection:
+        love = connection.execute("SELECT * FROM love_outbox").fetchone()
+        assert (love["recording_key"], love["state"]) == ("key", "pending")
+        assert love["sent_msid"] is None
+        assert not connection.execute(
+            "SELECT 1 FROM listen_recordings"
+        ).fetchall()
     assert_listenbrainz_schema(make_accounts(tmp_path))
 
 
@@ -110,7 +146,7 @@ def test_partial_startup_closes_acquired_resources(
         captured["client"] = mixes.remote.client
         raise RuntimeError("synthetic startup failure")
 
-    original_sync = bootstrap_module.LastfmSync.start
+    original_sync = bootstrap_module.ListenSync.start
 
     async def start_sync(sync):
         captured["sync"] = sync
@@ -118,7 +154,7 @@ def test_partial_startup_closes_acquired_resources(
 
     monkeypatch.setattr(bootstrap_module.Library, "start", start_library)
     monkeypatch.setattr(bootstrap_module.Mixes, "start", start_mixes)
-    monkeypatch.setattr(bootstrap_module.LastfmSync, "start", start_sync)
+    monkeypatch.setattr(bootstrap_module.ListenSync, "start", start_sync)
     app = create_app(Settings(_env_file=None, data_dir=tmp_path))
     with pytest.raises(RuntimeError, match="synthetic startup failure"):
         with TestClient(app):

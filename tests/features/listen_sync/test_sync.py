@@ -1,9 +1,9 @@
 import asyncio
 import copy
-import hashlib
+import json
 import time
 from datetime import UTC, datetime
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -14,24 +14,29 @@ from support.build_accounts import make_accounts
 from support.build_catalog import make_catalog
 from support.catalog import SONG, body, get, search
 from support.sync import (
-    accepted,
+    deliver,
     due,
     import_steps,
+    listen_transport,
     page,
     report,
     rows,
     run,
-    transport,
+    tokens,
     uid,
 )
 
 from lastbridge.app import create_app
 from lastbridge.config import Settings
+from lastbridge.features.accounts.application.tokens import seal
 from lastbridge.features.catalog.application.service import (
     Catalog as CatalogService,
 )
+from lastbridge.providers.agent import USER_AGENT
 from lastbridge.providers.lastfm.client import Lastfm
+from lastbridge.providers.listenbrainz.client import SUBMISSION_VERSION
 from lastbridge.shared.errors import CatalogError
+from lastbridge.shared.listening import ListenError
 from lastbridge.shared.recordings import recording_key
 
 
@@ -109,7 +114,7 @@ def test_reports_deduplicate_atomically_and_keep_private_history(sync_service):
     ],
 )
 def test_navic_iso_reports_normalize_deduplicate_and_deliver(
-    sync_service, suffix, offset
+    sync_service, fake_listenbrainz, suffix, offset
 ):
     service = sync_service
     song = search(service)["song"][0]
@@ -142,14 +147,10 @@ def test_navic_iso_reports_normalize_deduplicate_and_deliver(
     assert len(rows(service)) == 1
     assert rows(service)[0]["timestamp"] == stamp
     assert rows(service)[0]["state"] == "pending"
-
-    def handler(request):
-        values = parse_qs(request.content.decode())
-        assert values["timestamp"] == [str(stamp)]
-        assert values["track"] == [song["title"]]
-        return httpx.Response(200, json=accepted())
-
-    transport(service, handler)
+    deliver(service)
+    (call,) = fake_listenbrainz.methods("submit_listen")
+    assert call.args[1]["listened_at"] == stamp
+    assert call.args[1]["title"] == song["title"]
     assert rows(service)[0]["state"] == "sent"
 
 
@@ -209,36 +210,75 @@ def test_feishin_start_and_submission_without_time(sync_service):
     assert len(rows(service)) == 2
 
 
-def test_signed_delivery_uses_each_users_session_and_ignored_codes(
-    sync_service,
-):
+def test_finished_song_reaches_listenbrainz_as_one_listen(sync_service):
     service = sync_service
-    calls = []
-    report(service)
-    report(service, apiKey=service[3]["alice"])
+    client = service[0]
+    song = search(service)["song"][0]
+    stamp = int(time.time()) - 180
+    get(service, "scrobble", id=song["id"], time=stamp * 1000)
+    requests = []
 
     def handler(request):
-        values = {
-            k: v[0] for k, v in parse_qs(request.content.decode()).items()
-        }
-        calls.append(values)
-        assert request.method == "POST" and request.url.scheme == "https"
-        assert not request.url.query
-        signed = {
-            k: v for k, v in values.items() if k not in ("api_sig", "format")
-        }
-        message = "".join(k + v for k, v in sorted(signed.items())) + "2" * 32
-        assert (
-            values["api_sig"]
-            == hashlib.md5(message.encode(), usedforsecurity=False).hexdigest()
-        )
-        return httpx.Response(200, json=accepted(0 if len(calls) == 1 else 3))
+        requests.append(request)
+        return httpx.Response(200, json={"status": "ok"})
 
-    transport(service, handler)
-    transport(service, handler)
-    assert {call["sk"] for call in calls} == {"admin-session", "alice-session"}
-    assert [r["state"] for r in rows(service)] == ["sent", "ignored"]
-    assert all("secret" not in (r["error"] or "") for r in rows(service))
+    listen_transport(service, handler)
+    (request,) = requests
+    assert request.method == "POST"
+    assert request.url == "https://api.listenbrainz.org/1/submit-listens"
+    assert request.headers["authorization"] == "Bearer admin-access"
+    assert request.headers["user-agent"] == USER_AGENT
+    assert json.loads(request.content) == {
+        "listen_type": "single",
+        "payload": [
+            {
+                "listened_at": stamp,
+                "track_metadata": {
+                    "artist_name": song["artist"],
+                    "track_name": song["title"],
+                    "release_name": song["album"],
+                    "additional_info": {
+                        "duration_ms": song["duration"] * 1000,
+                        "submission_client": "lbbridge",
+                        "submission_client_version": SUBMISSION_VERSION,
+                    },
+                },
+            }
+        ],
+    }
+    assert [(r["target"], r["state"]) for r in rows(service)] == [
+        ("admin-lb", "sent")
+    ]
+    login(client)
+    view = client.get("/lastfm/sync").text
+    assert "admin-lb" in view and "sent:" in view
+
+
+def test_now_playing_reports_are_not_sent(sync_service, fake_listenbrainz):
+    service = sync_service
+    report(service, submission="false")
+    deliver(service)
+    assert rows(service) == []
+    assert not fake_listenbrainz.methods("submit_listen")
+
+
+def test_delivery_uses_each_users_listenbrainz_token(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    report(service)
+    report(service, apiKey=service[3]["alice"])
+    deliver(service, 2)
+    calls = fake_listenbrainz.methods("submit_listen")
+    assert {call.args[0] for call in calls} == {
+        "admin-access",
+        "alice-access",
+    }
+    assert {call.priority for call in calls} == {"background"}
+    assert [(r["target"], r["state"]) for r in rows(service)] == [
+        ("admin-lb", "sent"),
+        ("alice-lb", "sent"),
+    ]
     assert (
         body(get(service, "getUser", username="admin"))["user"][
             "scrobblingEnabled"
@@ -248,35 +288,30 @@ def test_signed_delivery_uses_each_users_session_and_ignored_codes(
 
 
 @pytest.mark.parametrize(
-    "code, expected",
+    "state, code, expected",
     [
-        (11, "pending"),
-        (16, "pending"),
-        (29, "pending"),
-        (6, "failed"),
-        (9, "blocked"),
+        ("pending", 503, "pending"),
+        ("pending", 429, "pending"),
+        ("pending", None, "pending"),
+        ("failed", 400, "failed"),
+        ("blocked", 401, "blocked"),
+        ("relink", 401, "blocked"),
     ],
 )
-def test_lastfm_error_retries_and_relink_leave_local_playback_usable(
-    sync_service, code, expected
+def test_listenbrainz_errors_retry_or_block_and_keep_playback(
+    sync_service, fake_listenbrainz, state, code, expected
 ):
     service = sync_service
     report(service)
-    transport(
-        service,
-        lambda r: httpx.Response(
-            400, json={"error": code, "message": "secret"}
-        ),
-    )
+    fake_listenbrainz.respond("submit_listen", ListenError(state, code))
+    deliver(service)
     job = rows(service)[0]
     assert job["state"] == expected and job["attempts"] == 1
-    assert "secret" not in job["error"]
+    assert job["error"] == str(ListenError(state, code))
     assert job["next_attempt"] > time.time()
-    if code == 9:
-        assert (
-            service[1].state.services.accounts.user("admin")["link_status"]
-            == "relink"
-        )
+    user = service[1].state.services.accounts.user("admin")
+    assert user["link_status"] == ("relink" if state == "relink" else "linked")
+    assert (user["listenbrainz_tokens"] is None) == (state == "relink")
     song = search(service)["song"][0]
     assert (
         service[0]
@@ -295,40 +330,137 @@ def test_lastfm_error_retries_and_relink_leave_local_playback_usable(
     assert len(rows(service)) == 1
 
 
+def test_relinking_the_same_account_resends_blocked_reports(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    app = service[1]
+    report(service)
+    fake_listenbrainz.respond("submit_listen", ListenError("relink", 401))
+    deliver(service)
+    assert rows(service)[0]["state"] == "blocked"
+    # Reports made while relinking is needed wait as well.
+    report(
+        service,
+        service[1].state.services.catalog.song(
+            SONG | {"videoId": "othertrack1"}
+        ),
+    )
+    deliver(service)
+    assert [r["state"] for r in rows(service)] == ["blocked", "blocked"]
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET listenbrainz_tokens=?,link_status='linked' "
+            "WHERE id=?",
+            (tokens(app, "relinked"), uid(service)),
+        )
+    app.state.services.sync.linked(uid(service))
+    assert [r["state"] for r in rows(service)] == ["pending", "pending"]
+    deliver(service, 2)
+    assert [r["state"] for r in rows(service)] == ["sent", "sent"]
+    assert [
+        call.args[0] for call in fake_listenbrainz.methods("submit_listen")
+    ] == ["admin-access", "relinked-access", "relinked-access"]
+
+
+def test_unreachable_listenbrainz_backs_off_up_to_an_hour(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    report(service)
+    delays = []
+    for attempts in (0, 1, 2, 6, 7, 12):
+        with service[1].state.services.database.transaction() as connection:
+            connection.execute(
+                "UPDATE scrobbles SET state='pending',next_attempt=0,"
+                "attempts=?",
+                (attempts,),
+            )
+        fake_listenbrainz.respond("submit_listen", ListenError("pending"))
+        before = time.time()
+        deliver(service)
+        delays.append(rows(service)[0]["next_attempt"] - before)
+    assert delays == [
+        pytest.approx(delay, abs=2)
+        for delay in (30, 60, 120, 1920, 3600, 3600)
+    ]
+    assert rows(service)[0]["state"] == "pending"
+
+
+def test_report_waits_while_its_token_cannot_be_renewed(
+    sync_service, fake_listenbrainz
+):
+    service = sync_service
+    app = service[1]
+    expired = seal(
+        app.state.services.credentials,
+        {"access": "old-access", "refresh": "old-refresh", "expires": 0},
+    )
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET listenbrainz_tokens=? WHERE id=?",
+            (expired, uid(service)),
+        )
+    report(service)
+    # MetaBrainz is not configured here, so the renewal is refused.
+    deliver(service)
+    assert rows(service)[0]["state"] == "pending"
+    assert not fake_listenbrainz.methods("submit_listen")
+    user = app.state.services.accounts.user("admin")
+    assert user["link_status"] == "linked"
+    assert user["listenbrainz_tokens"] == expired
+
+
 @pytest.mark.parametrize(
     "kind, expected",
     [
         ("connect", "pending"),
+        ("server", "pending"),
+        ("rate", "pending"),
         ("read", "uncertain"),
-        ("write", "uncertain"),
         ("malformed", "uncertain"),
-        ("server", "uncertain"),
+        ("rejected", "failed"),
     ],
 )
-def test_ambiguous_delivery_requires_explicit_retry(
+def test_listenbrainz_outages_retry_and_uncertain_reports_wait(
     sync_service, kind, expected
 ):
     service = sync_service
+    sync = service[1].state.services.sync
     report(service)
+    requests = []
 
     def handler(request):
+        requests.append(request)
         if kind == "connect":
             raise httpx.ConnectError("secret", request=request)
         if kind == "read":
             raise httpx.ReadTimeout("secret", request=request)
-        if kind == "write":
-            raise httpx.WriteError("secret", request=request)
-        return httpx.Response(503 if kind == "server" else 200, json={})
+        if kind == "server":
+            return httpx.Response(503, text="secret")
+        if kind == "rate":
+            return httpx.Response(429, text="secret")
+        if kind == "rejected":
+            return httpx.Response(400, json={"error": "secret"})
+        return httpx.Response(200, text="secret")
 
-    transport(service, handler)
+    listen_transport(service, handler)
     assert rows(service)[0]["state"] == expected
     assert "secret" not in rows(service)[0]["error"]
-    service[1].state.services.sync.control(uid(service), "retry-scrobbles")
-    assert rows(service)[0]["state"] == expected
     if expected == "uncertain":
-        service[1].state.services.sync.control(uid(service), "retry-uncertain")
-        transport(service, lambda r: httpx.Response(200, json=accepted()))
-        assert rows(service)[0]["state"] == "sent"
+        # ListenBrainz may hold the listen: never resent automatically.
+        sync.control(uid(service), "retry-scrobbles")
+        due(service)
+        listen_transport(service, handler)
+        assert len(requests) == 1
+        assert rows(service)[0]["state"] == "uncertain"
+        sync.control(uid(service), "retry-uncertain")
+    else:
+        sync.control(uid(service), "retry-scrobbles")
+    listen_transport(
+        service, lambda r: httpx.Response(200, json={"status": "ok"})
+    )
+    assert rows(service)[0]["state"] == "sent"
 
 
 def test_restart_marks_inflight_uncertain_and_preserves_pending(sync_service):
@@ -342,7 +474,6 @@ def test_restart_marks_inflight_uncertain_and_preserves_pending(sync_service):
         )
 
     async def restart():
-        service[1].state.services.lastfm.api_key = ""
         await service[1].state.services.sync.start()
         await service[1].state.services.sync.close()
 
@@ -356,18 +487,23 @@ def test_restart_marks_inflight_uncertain_and_preserves_pending(sync_service):
         )
 
 
-def test_different_linked_account_never_receives_old_scrobbles(sync_service):
+def test_different_linked_account_never_receives_old_scrobbles(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     report(service)
     with service[1].state.services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='different' WHERE id=?",
+            "UPDATE users SET listenbrainz_name='different' WHERE id=?",
             (uid(service),),
         )
     service[1].state.services.sync.linked(uid(service))
-    calls = []
-    transport(service, lambda r: calls.append(r))
-    assert not calls and rows(service)[0]["state"] == "blocked"
+    deliver(service)
+    assert not fake_listenbrainz.methods("submit_listen")
+    assert rows(service)[0]["state"] == "blocked"
+    assert rows(service)[0]["error"] == (
+        "Relink the original ListenBrainz account to send this report."
+    )
     service[1].state.services.sync.control(uid(service), "retry-scrobbles")
     assert rows(service)[0]["state"] == "blocked"
 
@@ -494,6 +630,7 @@ def test_sync_browser_controls_are_private_escaped_and_csrf_protected(
     view = client.get("/lastfm/sync")
     assert "Instant Crush &lt;studio&gt;" in view.text
     assert "admin-session" not in view.text and "1" * 32 not in view.text
+    assert "admin-access" not in view.text
     assert (
         client.post("/lastfm/sync/pause", data={"csrf": "bad"}).status_code
         == 403
@@ -531,7 +668,7 @@ def test_v3_migration_preserves_favorites_credentials_and_audio_intent(
     )
     assert make_catalog(migrated).read(song["id"])["document"] == song
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 25
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 26
         assert (
             connection.execute("SELECT count(*) FROM favorites").fetchone()[0]
             == 1
@@ -619,33 +756,46 @@ def test_pause_or_unlike_during_matching_cannot_add_an_import(sync_service):
     assert sync.snapshot(uid(service))[1] == {"skipped": 1}
 
 
-def test_old_session_failure_does_not_revoke_a_new_link(sync_service):
+def test_old_token_failure_does_not_revoke_a_new_link(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     report(service)
     app = service[1]
+    renewed = tokens(app, "new")
 
-    def handler(request):
+    def relinked(token, listen):
         with app.state.services.database.transaction() as connection:
             connection.execute(
-                "UPDATE users SET lastfm_secret=? WHERE id=?",
-                (
-                    app.state.services.accounts.encrypt("new-session"),
-                    uid(service),
-                ),
+                "UPDATE users SET listenbrainz_tokens=? WHERE id=?",
+                (renewed, uid(service)),
             )
         app.state.services.sync.linked(uid(service))
-        return httpx.Response(200, json={"error": 9})
+        return ListenError("relink", 401)
 
-    transport(service, handler)
+    fake_listenbrainz.respond("submit_listen", relinked)
+    deliver(service)
     user = app.state.services.accounts.user("admin")
     assert user["link_status"] == "linked"
-    assert (
-        app.state.services.accounts.decrypt(user["lastfm_secret"])
-        == "new-session"
-    )
+    assert user["listenbrainz_tokens"] == renewed
+    assert rows(service)[0]["state"] == "blocked"
     app.state.services.sync.control(uid(service), "retry-scrobbles")
-    transport(service, lambda r: httpx.Response(200, json=accepted()))
+    deliver(service)
     assert rows(service)[0]["state"] == "sent"
+    assert fake_listenbrainz.methods("submit_listen")[-1].args[0] == (
+        "new-access"
+    )
+
+
+class Hanging:
+    """A ListenBrainz client whose submission never answers."""
+
+    def __init__(self):
+        self.entered = asyncio.Event()
+
+    async def submit_listen(self, token, listen):
+        self.entered.set()
+        await asyncio.Event().wait()
 
 
 def test_cancelled_delivery_is_not_silently_retried(sync_service):
@@ -653,33 +803,24 @@ def test_cancelled_delivery_is_not_silently_retried(sync_service):
     report(service)
 
     async def scenario():
-        entered = asyncio.Event()
-
-        async def handler(request):
-            entered.set()
-            await asyncio.Event().wait()
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as client:
-            sync = service[1].state.services.sync
-            sync.remote.client = client
-            task = asyncio.create_task(sync.deliver_one())
-            await entered.wait()
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-            assert rows(service)[0]["state"] == "running"
-            service[1].state.services.lastfm.api_key = ""
-            await sync.start()
-            await sync.close()
-            assert rows(service)[0]["state"] == "uncertain"
+        sync = service[1].state.services.sync
+        sync.delivery.listens = hanging = Hanging()
+        task = asyncio.create_task(sync.deliver_one())
+        # Bounded, so a delivery that never submits fails instead of hanging.
+        await asyncio.wait_for(hanging.entered.wait(), 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert rows(service)[0]["state"] == "running"
+        await sync.start()
+        await sync.close()
+        assert rows(service)[0]["state"] == "uncertain"
 
     run(service, scenario)
 
 
 def test_older_pending_report_holds_later_reports_but_not_other_user(
-    sync_service,
+    sync_service, fake_listenbrainz
 ):
     service = sync_service
     song = search(service)["song"][0]
@@ -687,17 +828,21 @@ def test_older_pending_report_holds_later_reports_but_not_other_user(
     for second in (start, start + 300):
         get(service, "scrobble", id=song["id"], time=second * 1000)
     report(service, apiKey=service[3]["alice"])
-    transport(service, lambda r: httpx.Response(503, json={"error": 11}))
-    transport(service, lambda r: httpx.Response(200, json=accepted()))
+    fake_listenbrainz.respond("submit_listen", ListenError("pending", 503))
+    deliver(service, 2)
     assert [r["state"] for r in rows(service)] == [
         "pending",
         "pending",
         "sent",
     ]
     due(service)
-    transport(service, lambda r: httpx.Response(200, json=accepted()))
-    transport(service, lambda r: httpx.Response(200, json=accepted()))
+    deliver(service, 2)
     assert all(r["state"] == "sent" for r in rows(service))
+    assert [
+        call.args[1]["listened_at"]
+        for call in fake_listenbrainz.methods("submit_listen")
+        if call.args[0] == "admin-access"
+    ] == [start, start, start + 300]
 
 
 @pytest.mark.parametrize(
@@ -725,16 +870,17 @@ def test_malformed_import_page_never_advances_cursor(sync_service, payload):
     assert not rows(service, "loved_items")
 
 
-def test_short_recordings_count_locally_without_lastfm_delivery(sync_service):
+def test_short_recordings_count_locally_without_delivery(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     song = service[1].state.services.catalog.song(
         SONG | {"duration_seconds": 30}
     )
     report(service, song)
     assert rows(service)[0]["state"] == "ignored"
-    calls = []
-    transport(service, lambda r: calls.append(r))
-    assert calls == []
+    deliver(service)
+    assert not fake_listenbrainz.methods("submit_listen")
     assert (
         body(get(service, "getSong", id=song["id"]))["song"]["playCount"] == 1
     )
@@ -812,20 +958,13 @@ def test_background_import_bootstraps_existing_link_and_resumes_disk_cursor(
         assert calls == [1, 2]
 
 
-def test_actual_background_delivery_wakes_after_report(sync_service):
+def test_actual_background_delivery_wakes_after_report(
+    sync_service, fake_listenbrainz
+):
     service = sync_service
     sync = service[1].state.services.sync
-    delivered = []
-
-    async def loved(client, name, current):
-        return [], 0
-
-    async def scrobble(client, secret, job):
-        delivered.append((secret, job["title"]))
-        return "sent", None
-
-    service[1].state.services.lastfm.loved = loved
-    service[1].state.services.lastfm.scrobble = scrobble
+    # Delivery to ListenBrainz needs no Last.fm application key.
+    service[1].state.services.lastfm.api_key = ""
     run(service, sync.start)
     report(service)
 
@@ -838,7 +977,10 @@ def test_actual_background_delivery_wakes_after_report(sync_service):
 
     run(service, wait_for_delivery)
     run(service, sync.close)
-    assert delivered == [("admin-session", SONG["title"])]
+    assert [
+        (call.args[0], call.args[1]["title"])
+        for call in fake_listenbrainz.methods("submit_listen")
+    ] == [("admin-access", SONG["title"])]
 
 
 @pytest.mark.parametrize("iso_time", [False, True])
@@ -927,9 +1069,7 @@ def test_removal_and_reheart_clear_original_import_credit_key(sync_service):
     assert not rows(service, "love_removals")
 
 
-def test_unicode_metadata_is_signed_and_delivered_without_ascii_loss(
-    sync_service,
-):
+def test_unicode_metadata_is_delivered_without_ascii_loss(sync_service):
     service = sync_service
     song = service[1].state.services.catalog.song(
         SONG
@@ -939,21 +1079,16 @@ def test_unicode_metadata_is_signed_and_delivered_without_ascii_loss(
         }
     )
     report(service, song)
+    seen = []
 
     def handler(request):
-        values = {
-            k: v[0] for k, v in parse_qs(request.content.decode()).items()
-        }
-        assert values["artist"] == "OTOY" and values["track"] == "Судоми"
-        signed = {
-            k: v for k, v in values.items() if k not in ("api_sig", "format")
-        }
-        message = "".join(k + v for k, v in sorted(signed.items())) + "2" * 32
-        assert (
-            values["api_sig"]
-            == hashlib.md5(message.encode(), usedforsecurity=False).hexdigest()
-        )
-        return httpx.Response(200, json=accepted())
+        seen.append(json.loads(request.content)["payload"][0])
+        return httpx.Response(200, json={"status": "ok"})
 
-    transport(service, handler)
+    listen_transport(service, handler)
+    metadata = seen[0]["track_metadata"]
+    assert (metadata["artist_name"], metadata["track_name"]) == (
+        "OTOY",
+        "Судоми",
+    )
     assert rows(service)[0]["state"] == "sent"

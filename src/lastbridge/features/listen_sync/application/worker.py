@@ -6,12 +6,16 @@ from lastbridge.shared.errors import StorageError
 logger = logging.getLogger(__name__)
 
 
-async def run(service, operation):
+def always():
+    return True
+
+
+async def run(service, operation, ready=always):
     recover = False
     while True:
         service.wake.clear()
         try:
-            if service.remote.configured:
+            if ready():
                 if recover and operation == service.deliver_one:
                     service.repository.recover_delivery()
                 if recover and operation == service.love_one:
@@ -19,7 +23,7 @@ async def run(service, operation):
                 recover = False
                 await operation()
         except StorageError, OSError:
-            logger.warning("Last.fm sync storage unavailable; retrying")
+            logger.warning("Listen sync storage unavailable; retrying")
             recover = True
         # Idle polling never blocks playback. Imports additionally persist
         # a two-second gap between operations for each account.

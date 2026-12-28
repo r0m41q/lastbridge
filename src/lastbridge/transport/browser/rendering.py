@@ -17,7 +17,7 @@ FEATURES = (
     "accounts",
     "administration",
     "library",
-    "lastfm_sync",
+    "listen_sync",
     "discovery",
     "playlists",
     "radio",

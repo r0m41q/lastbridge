@@ -76,13 +76,13 @@ def history_service(saved_service):
             "refreshed_at": time.time(),
         },
     )
-    # Existing reporting requires a Last.fm target. No provider credentials
-    # or running delivery workers are needed for these local acceptance tests.
+    # Reporting requires a ListenBrainz target. No provider credentials or
+    # running delivery workers are needed for these local acceptance tests.
     with catalog.repository.database.transaction() as connection:
         for name in ("admin", "alice"):
             connection.execute(
-                "UPDATE users SET lastfm_name=? WHERE username=?",
-                (name + "-fm", name),
+                "UPDATE users SET listenbrainz_name=? WHERE username=?",
+                (name + "-lb", name),
             )
     return HistoryCase(service, artist, albums, songs, int(time.time()) - 3600)
 

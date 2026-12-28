@@ -18,7 +18,7 @@ class ImportRepository:
             if job is None:
                 return None
             user_id, target = job["user_id"], job["target"]
-            if self.current_user(connection, user_id, target) is None:
+            if self.lastfm_user(connection, user_id, target) is None:
                 return None
             # Persist pacing before await and advance other users fairly.
             connection.execute(
@@ -114,7 +114,7 @@ class ImportRepository:
                     job["revision"],
                 ),
             ).fetchone()
-            and self.current_user(connection, job["user_id"], job["target"])
+            and self.lastfm_user(connection, job["user_id"], job["target"])
         )
 
     def resolved(self, job, item, state, error, song_id):
