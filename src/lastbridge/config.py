@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     audio_free_reserve_bytes: int = Field(default=268_435_456, ge=0)
     mix_refresh_hours: int = Field(default=24, ge=1, le=8760)
     mix_inactive_days: int = Field(default=7, ge=1, le=3650)
+    # One mix song lookup starts at most this often, for the whole server.
+    mix_lookup_seconds: int = Field(default=120, ge=10, le=3600)
     lastfm_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     lastfm_api_secret: SecretStr = Field(default=SecretStr(""), repr=False)
     metabrainz_client_id: str = ""

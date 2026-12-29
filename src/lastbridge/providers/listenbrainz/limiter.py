@@ -82,7 +82,11 @@ class Limiter:
                 raise ValueError
         except KeyError, ValueError:
             pause = DEFAULT_PAUSE
+        self.pause(pause)
+
+    def pause(self, seconds: float = DEFAULT_PAUSE) -> None:
+        """Start no request for seconds, at most an hour."""
         self.paused_until = max(
-            self.paused_until, self.clock() + min(pause, MAX_PAUSE)
+            self.paused_until, self.clock() + min(seconds, MAX_PAUSE)
         )
         self.notify()

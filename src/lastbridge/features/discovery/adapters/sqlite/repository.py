@@ -256,6 +256,23 @@ class MixRepository:
                     (job["user_id"], job["revision"]),
                 )
 
+    def progress(self, job, profile, snapshot):
+        """Keep a running refresh's matches and the songs shown so far.
+        False, and the claim released, when the user's link changed."""
+        with self.database.transaction() as connection:
+            if not self.active(connection, job):
+                connection.execute(
+                    "UPDATE mixes SET running=0 WHERE user_id=? AND "
+                    "revision=?",
+                    (job["user_id"], job["revision"]),
+                )
+                return False
+            connection.execute(
+                "UPDATE mixes SET profile=?,snapshot=? WHERE user_id=?",
+                (json.dumps(profile), json.dumps(snapshot), job["user_id"]),
+            )
+        return True
+
     def publish(self, job, profile, snapshot, refresh_interval):
         with self.database.transaction() as connection:
             if self.active(connection, job):

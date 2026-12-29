@@ -12,6 +12,7 @@ from lastbridge.shared.errors import ProviderError
 from lastbridge.shared.listening import ListenError
 
 NAME = "listener"
+TOKEN = "listener-access-token"
 NOTHING = Known(set(), set())
 MASSIVE, TRICKY, PORTISHEAD = (str(UUID(int=i)) for i in (901, 902, 903))
 
@@ -208,11 +209,15 @@ def offer_recommended(fake, rows):
     return sources.recommended
 
 
+def similar_artists(listens, name, known):
+    return sources.similar_artists(listens, name, TOKEN, known)
+
+
 def offer_similar_artists(fake, rows):
     fake.default("top_artists", [top_artist("Massive Attack", MASSIVE)])
     fake.default("radio_artist", [radio(i, TRICKY, "Artist") for i in rows])
     name_recordings(fake, {index: ("Artist", [TRICKY]) for index in rows})
-    return sources.similar_artists
+    return similar_artists
 
 
 def offer_similar_listeners(fake, rows):
@@ -301,7 +306,7 @@ def test_similar_artists_leave_out_the_top_artists(fake_listenbrainz):
         ],
         PORTISHEAD: [radio(6, mbid(905), "Morcheeba")],
     }
-    fake.default("radio_artist", lambda artist, *rest: answers[artist])
+    fake.default("radio_artist", lambda _, artist, *rest: answers[artist])
     name_recordings(
         fake,
         {
@@ -314,15 +319,16 @@ def test_similar_artists_leave_out_the_top_artists(fake_listenbrainz):
             7: ("Beth Gibbons", []),
         },
     )
-    assert sorted(read(sources.similar_artists, fake, NAME, NOTHING)) == [
+    assert sorted(read(similar_artists, fake, NAME, NOTHING)) == [
         ("Morcheeba", "Song 6"),
         ("Tricky", "Song 2"),
     ]
     assert arguments(fake, "top_artists") == [(NAME, "half_yearly", 3)]
-    # Less popular songs: the lower half of each artist's popularity.
+    # Less popular songs: the lower half of each artist's popularity, read
+    # with the mix owner's token because LB Radio wants a signed-in user.
     assert arguments(fake, "radio_artist") == [
-        (MASSIVE, "hard", 10, 3, 0, 50),
-        (PORTISHEAD, "hard", 10, 3, 0, 50),
+        (TOKEN, MASSIVE, "hard", 10, 3, 0, 50),
+        (TOKEN, PORTISHEAD, "hard", 10, 3, 0, 50),
     ]
 
 
@@ -338,14 +344,14 @@ def test_similar_artists_take_turns(fake_listenbrainz):
         + [radio(i, b, "B") for i in (4, 5)],
         PORTISHEAD: [radio(i, c, "C") for i in (6, 7)],
     }
-    fake.default("radio_artist", lambda artist, *rest: answers[artist])
+    fake.default("radio_artist", lambda _, artist, *rest: answers[artist])
     name_recordings(
         fake,
         {i: ("A", [a]) for i in (1, 2, 3)}
         | {i: ("B", [b]) for i in (4, 5)}
         | {i: ("C", [c]) for i in (6, 7)},
     )
-    songs = read(sources.similar_artists, fake, NAME, NOTHING)
+    songs = read(similar_artists, fake, NAME, NOTHING)
     # Top artists alternate, and so do the artists similar to each of them.
     assert [title for _, title in songs] == [
         f"Song {i}" for i in (1, 6, 4, 7, 2, 5, 3)
@@ -476,9 +482,9 @@ def test_single_songs_are_matched_as_songs():
         ("top_recordings", sources.known_songs),
         ("recommendations", sources.recommended),
         ("recordings_metadata", sources.recommended),
-        ("top_artists", sources.similar_artists),
-        ("radio_artist", sources.similar_artists),
-        ("recordings_metadata", sources.similar_artists),
+        ("top_artists", similar_artists),
+        ("radio_artist", similar_artists),
+        ("recordings_metadata", similar_artists),
         ("similar_users", sources.similar_listeners),
         ("top_recordings", sources.similar_listeners),
         ("fresh_releases", sources.fresh_releases),

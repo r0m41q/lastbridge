@@ -132,6 +132,7 @@ class FakeListenBrainz:
 
     async def radio_artist(
         self,
+        token,
         artist_mbid,
         mode,
         max_similar_artists,
@@ -141,6 +142,7 @@ class FakeListenBrainz:
     ):
         return await self.answer(
             "radio_artist",
+            token,
             artist_mbid,
             mode,
             max_similar_artists,

@@ -45,6 +45,8 @@ Like a song to save it and sync the like to Last.fm. Choose **Keep downloaded** 
 
 Use **Playlists** in the web UI to import a public YouTube playlist or one of your Last.fm playlists by URL or numeric ID. Last.fm imports use your linked account and stay private. Review unmatched tracks before adding it. Set **Refresh every (days)** on the import report to change its automatic refresh interval (default and minimum: 1 day). Administrators can share YouTube charts with everyone and set each chart's interval under **Administration → Shared YouTube charts → Refresh every (days)**. Manage import jobs and internet radio stations from **Administration**.
 
+Personal mixes fill gradually: the server looks up one song every 2 minutes for all users, so a new user's mixes can take most of a day to fill. Set `LASTBRIDGE_MIX_LOOKUP_SECONDS` (10 to 3600) to change the pace.
+
 Audio providers, format, and cache limits are also in **Administration**. The first play of an uncached song may take a few seconds to start.
 
 ## Storage and Jellyfin

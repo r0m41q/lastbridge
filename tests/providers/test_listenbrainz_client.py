@@ -578,7 +578,7 @@ def test_radio_artist_flattens_similar_artists():
         ],
     }
     rows, (request,) = run(
-        answer(payload), "radio_artist", ARTIST, "easy", 5, 4, 50, 100
+        answer(payload), "radio_artist", TOKEN, ARTIST, "easy", 5, 4, 50, 100
     )
     assert rows == [
         {
@@ -595,6 +595,8 @@ def test_radio_artist_flattens_similar_artists():
         },
     ]
     assert request.url.path == "/1/lb-radio/artist/" + ARTIST
+    # LB Radio answers only signed-in users.
+    assert request.headers["authorization"] == "Bearer " + TOKEN
     assert dict(request.url.params) == {
         "mode": "easy",
         "max_similar_artists": "5",
@@ -615,7 +617,7 @@ def test_radio_artist_flattens_similar_artists():
 )
 def test_radio_artist_rejects_invalid_arguments(args):
     with pytest.raises(ValueError):
-        run(answer({}), "radio_artist", *args)
+        run(answer({}), "radio_artist", TOKEN, *args)
 
 
 READ = ("listens", "someone", 1766700001)
@@ -710,6 +712,68 @@ def test_rate_limit_answer_pauses_the_shared_limiter():
         run(handler, *READ, limiter=limiter)
     assert error.value.state == "pending" and error.value.code == 429
     assert limiter.paused_until == 107.0
+
+
+# The page MetaBrainz's gateway sent instead of a ListenBrainz answer, seen
+# live on 2026-12-29 (shortened).
+CHECK_PAGE = (
+    b"<!DOCTYPE html><html><head><title>Verifying your browser</title>"
+    b'</head><body><form method="POST" action="/__meb_verify">'
+    b'<input type="hidden" name="nonce" value="1"></form>'
+    b"<script>/* proof of work */</script></body></html>"
+)
+LOVE = ("set_feedback", TOKEN, 1)
+
+
+def page(content, status=200, kind="text/html; charset=utf-8"):
+    return lambda request: httpx.Response(
+        status, content=content, headers={"Content-Type": kind}
+    )
+
+
+@pytest.mark.parametrize("call", [READ, WRITE, LOVE])
+@pytest.mark.parametrize("status", [200, 403, 503])
+def test_browser_check_page_is_retried_later(call, status):
+    limiter = Limiter(interval=0, clock=lambda: 100.0)
+    kwargs = {"recording_mbid": MBID} if call is LOVE else {}
+    with pytest.raises(ListenError) as error:
+        run(page(CHECK_PAGE, status), *call, limiter=limiter, **kwargs)
+    # The gateway answered before ListenBrainz saw the request, so even a
+    # play report or a love is sent again later, never held for review.
+    assert (error.value.state, error.value.code) == ("pending", None)
+    # Nobody asks again for 10 s, as after a rate limit without a reset.
+    assert limiter.paused_until == 110.0
+
+
+def test_browser_check_media_type_in_any_case():
+    error = failure(page(CHECK_PAGE, kind="Text/HTML; charset=UTF-8"), *WRITE)
+    assert error.state == "pending"
+
+
+def test_only_the_check_page_counts_as_a_browser_check():
+    limiter = Limiter(interval=0, clock=lambda: 100.0)
+    # Another HTML answer to a write may come from ListenBrainz itself.
+    error = failure(page(b"<html>Accepted?</html>"), *WRITE, limiter=limiter)
+    assert error.state == "uncertain"
+    # A ListenBrainz answer may hold the path as data, such as a title.
+    listen = {
+        "listened_at": 1766700000,
+        "recording_msid": MSID,
+        "track_metadata": {
+            "artist_name": "Someone",
+            "track_name": "/__meb_verify",
+        },
+    }
+    rows, _ = run(
+        page(
+            json.dumps({"payload": {"listens": [listen]}}).encode(),
+            kind="application/json",
+        ),
+        *READ,
+        limiter=limiter,
+    )
+    assert rows[0]["title"] == "/__meb_verify"
+    assert limiter.paused_until == float("-inf")
 
 
 def test_every_request_identifies_lbbridge_without_personal_data():

@@ -109,6 +109,8 @@ def test_rate_limit_pauses_every_priority_for_reset_in():
             4.0,
         ),
         (200, {"X-RateLimit-Remaining": "3"}, 1.0),
+        # Never longer than an hour.
+        (429, {"X-RateLimit-Reset-In": "99999"}, 3600.0),
         (503, {"X-RateLimit-Reset-In": "30"}, 1.0),
     ],
 )

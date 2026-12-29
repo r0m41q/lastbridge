@@ -23,6 +23,10 @@ class TasteProvider(Protocol):
     ) -> list[tuple[str, str]]: ...
 
 
+class ListenAuth(Protocol):
+    async def bearer(self, user_id: int) -> str: ...
+
+
 class ListenProvider(Protocol):
     async def created_for(self, name: str) -> list[dict]: ...
     async def playlist(self, playlist_mbid: str) -> list[dict]: ...
@@ -45,6 +49,7 @@ class ListenProvider(Protocol):
 
     async def radio_artist(
         self,
+        token: str,
         artist_mbid: str,
         mode: str,
         max_similar_artists: int,
@@ -64,6 +69,7 @@ class MixStore(Protocol):
     def startup(self, refresh_interval: float) -> list[int]: ...
     def claim(self, inactive_ttl: float) -> dict | None: ...
     def failed(self, job: dict): ...
+    def progress(self, job: dict, profile: dict, snapshot: dict) -> bool: ...
 
     def publish(
         self, job: dict, profile: dict, snapshot: dict, refresh_interval: float

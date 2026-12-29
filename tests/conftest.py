@@ -16,4 +16,5 @@ pytest_plugins = (
     "support.enrichment",
     "support.listenbrainz",
     "support.metabrainz",
+    "support.mix_filler",
 )

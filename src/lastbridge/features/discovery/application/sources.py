@@ -106,9 +106,10 @@ async def recommended(
 
 
 async def similar_artists(
-    listens: ListenProvider, name: str, known: Known
+    listens: ListenProvider, name: str, token: str, known: Known
 ) -> list[tuple[str, str]]:
-    """Songs by artists similar to the top artists, never by a top artist."""
+    """Songs by artists similar to the top artists, never by a top artist.
+    LB Radio answers only signed-in users: token is the mix owner's."""
     top = await listens.top_artists(name, "half_yearly", TOP_ARTISTS)
     top_ids = {row["artist_mbid"] for row in top} - {None}
     top_names = {normalize(row["artist"]) for row in top}
@@ -118,7 +119,7 @@ async def similar_artists(
             continue
         artists = {}
         for row in await listens.radio_artist(
-            seed["artist_mbid"], "hard", 10, 3, *POPULARITY
+            token, seed["artist_mbid"], "hard", 10, 3, *POPULARITY
         ):
             artists.setdefault(row["artist_mbid"], []).append(row)
         groups.append(interleave(artists.values()))

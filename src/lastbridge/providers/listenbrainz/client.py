@@ -2,7 +2,8 @@
 
 Every call waits for the limiter, caps the response at 2 MiB and 30 s, and
 raises ListenError without URLs, response bodies or tokens. Only calls that
-need the user's identity send the bearer token.
+act for a user, or that ListenBrainz keeps for signed-in users, send the
+bearer token.
 """
 
 import asyncio
@@ -44,6 +45,10 @@ STAT_RANGES = frozenset(
     }
 )
 RADIO_MODES = frozenset({"easy", "medium", "hard"})
+# MetaBrainz's gateway sometimes answers with a page that asks a browser to
+# prove itself, instead of passing the request on to ListenBrainz. Its form
+# posts to this path.
+BROWSER_CHECK = b"/__meb_verify"
 # Nothing reached ListenBrainz, so even a write is safe to retry.
 UNSENT = (
     httpx.ConnectError,
@@ -108,6 +113,10 @@ def insufficient_scope(data):
         return False
 
 
+def browser_check(content_type, data):
+    return "text/html" in content_type.casefold() and BROWSER_CHECK in data
+
+
 def timestamp(value):
     try:
         return int(datetime.fromisoformat(value).timestamp())
@@ -147,6 +156,7 @@ class ListenBrainz:
             ):
                 self.limiter.observe(response.status_code, response.headers)
                 status = response.status_code
+                content_type = response.headers.get("content-type", "")
                 data = bytearray()
                 async for chunk in response.aiter_bytes(65536):
                     data.extend(chunk)
@@ -156,6 +166,12 @@ class ListenBrainz:
             raise ListenError("pending") from None
         except httpx.HTTPError, TimeoutError, Malformed:
             raise ListenError("uncertain" if write else "pending") from None
+        if browser_check(content_type, data):
+            # ListenBrainz never saw the request, so even a write is safe to
+            # send again. The check is not solved: everyone waits, as after
+            # a rate limit, and the caller retries later.
+            self.limiter.pause()
+            raise ListenError("pending")
         if status == 204:
             return None
         if status == 200:
@@ -607,6 +623,7 @@ class ListenBrainz:
 
     async def radio_artist(
         self,
+        token,
         artist_mbid,
         mode,
         max_similar_artists,
@@ -615,7 +632,8 @@ class ListenBrainz:
         pop_end,
     ):
         """Recordings by the artist and similar artists. pop_begin and
-        pop_end (0-100) select a popularity band within each artist."""
+        pop_end (0-100) select a popularity band within each artist. LB
+        Radio answers only signed-in users, so this takes the user's token."""
         if mbid(artist_mbid) is None or mode not in RADIO_MODES:
             raise ValueError("invalid radio seed")
         counts = (max_similar_artists, max_recordings_per_artist)
@@ -626,6 +644,7 @@ class ListenBrainz:
         values = await self.call(
             "GET",
             f"/1/lb-radio/artist/{artist_mbid}",
+            token=token,
             params={
                 "mode": mode,
                 "max_similar_artists": str(max_similar_artists),
