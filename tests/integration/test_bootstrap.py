@@ -233,6 +233,18 @@ def test_mixes_fill_through_the_listenbrainz_client_in_the_background(
         assert services.mixes.task is not None
 
 
+def test_radio_asks_listenbrainz_ahead_of_background_work(tmp_path):
+    app = create_app(Settings(_env_file=None, data_dir=tmp_path))
+    with TestClient(app):
+        services = app.state.services
+        listens = services.radio.similar.listens
+        assert isinstance(listens, ListenBrainz)
+        assert listens.priority == "interactive"
+        assert listens.limiter is services.sync.listens.limiter
+        assert listens.client is services.http_client
+        assert services.radio.similar.auth is services.listen_auth
+
+
 @pytest.mark.parametrize("stage", ["library", "mixes"])
 def test_partial_startup_closes_acquired_resources(
     tmp_path, monkeypatch, stage

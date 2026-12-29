@@ -16,13 +16,29 @@ class LibraryAccess(Protocol):
     def recording(self, user_id: int, item_id: str, kind: str) -> dict: ...
 
 
-class TasteProvider(Protocol):
-    @property
-    def configured(self) -> bool: ...
+class ListenAuth(Protocol):
+    async def bearer(self, user_id: int) -> str: ...
 
-    async def taste_rows(
-        self, method: str, **parameters
-    ) -> list[tuple[str, str]]: ...
+
+class ListenProvider(Protocol):
+    async def lookup(
+        self, token: str, artist: str, title: str
+    ) -> dict | None: ...
+
+    async def radio_artist(
+        self,
+        token: str,
+        artist_mbid: str,
+        mode: str,
+        max_similar_artists: int,
+        max_recordings_per_artist: int,
+        pop_begin: int,
+        pop_end: int,
+    ) -> list[dict]: ...
+
+    async def recordings_metadata(
+        self, recording_mbids: list[str]
+    ) -> dict[str, dict]: ...
 
 
 class RadioStore(Protocol):

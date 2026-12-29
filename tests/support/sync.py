@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from lastbridge.config import Settings
 from lastbridge.features.accounts.application.tokens import seal
-from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.listenbrainz.client import ListenBrainz
 from lastbridge.providers.listenbrainz.limiter import Limiter
 from support.accounts import PASSWORD
@@ -35,18 +34,13 @@ def loves(tracks, pages=1):
 
 
 @pytest.fixture
-def sync_service(tmp_path, monkeypatch, fake_listenbrainz, fake_metabrainz):
+def sync_service(tmp_path, fake_listenbrainz, fake_metabrainz):
     """admin and alice, linked to ListenBrainz as admin-lb and alice-lb,
     with MetaBrainz configured.
 
     Their Last.fm links (admin-fm, alice-fm) remain for the features that
     have not moved to ListenBrainz yet.
     """
-
-    async def taste_rows(self, client, method, **parameters):
-        return []
-
-    monkeypatch.setattr(Lastfm, "taste_rows", taste_rows)
     app = create_app(
         Settings(
             _env_file=None,

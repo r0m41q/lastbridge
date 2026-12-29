@@ -13,16 +13,20 @@ class RadioRepository:
             row = connection.execute(
                 "SELECT * FROM radio WHERE user_id=?", (user["id"],)
             ).fetchone()
-        if row and row["target"] == (user["lastfm_name"] or "").casefold():
+        if (
+            row
+            and row["target"] == (user["listenbrainz_name"] or "").casefold()
+        ):
             return dict(row)
         return None
 
     def publish(self, user, seed, songs):
-        target = (user["lastfm_name"] or "").casefold()
+        target = (user["listenbrainz_name"] or "").casefold()
         now = time.time()
         with self.database.transaction() as connection:
             current = connection.execute(
-                "SELECT lastfm_name FROM users WHERE id=?", (user["id"],)
+                "SELECT listenbrainz_name FROM users WHERE id=?",
+                (user["id"],),
             ).fetchone()
             if not current or (current[0] or "").casefold() != target:
                 return

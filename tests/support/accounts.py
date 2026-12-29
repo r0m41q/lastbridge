@@ -75,11 +75,6 @@ def service(tmp_path, monkeypatch, fake_metabrainz):
         return [], 0
 
     monkeypatch.setattr(Lastfm, "loved", loved)
-
-    async def taste_rows(self, client, method, **parameters):
-        return []
-
-    monkeypatch.setattr(Lastfm, "taste_rows", taste_rows)
     app = create_app(
         Settings(
             _env_file=None,

@@ -92,7 +92,7 @@ def test_album_artist_form_xml_and_count_errors(radio_service):
 
 
 def test_private_playlist_restart_and_same_seed_outage_fallback(
-    radio_service, monkeypatch
+    radio_service, monkeypatch, fake_listenbrainz
 ):
     service, _ = radio_service
     app = service[1]
@@ -128,6 +128,8 @@ def test_private_playlist_restart_and_same_seed_outage_fallback(
         make_accounts(app.state.services.database.path.parent),
         app.state.services.catalog,
         app.state.services.library,
+        fake_listenbrainz.at("interactive"),
+        app.state.services.listen_auth,
     )
     app.state.services = replace(app.state.services, radio=restored)
     seed = rows(service, "radio")[0]["seed_id"]
@@ -234,13 +236,14 @@ def test_relinked_identity_hides_and_cannot_publish_old_radio(
     service, _ = radio_service
     app = service[1]
     request(service)
+    before = rows(service, "radio")
     original = app.state.services.catalog.radio
     app.state.services.radio.cache.clear()
 
     async def switched(source):
         with app.state.services.database.transaction() as connection:
             connection.execute(
-                "UPDATE users SET lastfm_name='different' WHERE id=?",
+                "UPDATE users SET listenbrainz_name='different' WHERE id=?",
                 (uid(service),),
             )
         return await original(source)
@@ -249,7 +252,8 @@ def test_relinked_identity_hides_and_cannot_publish_old_radio(
     request(service)
     user = app.state.services.accounts.user("admin")
     assert app.state.services.radio.playlist(user) is None
-    assert rows(service, "radio")[0]["target"] == "admin-fm"
+    assert rows(service, "radio") == before
+    assert before[0]["target"] == "admin-lb"
 
 
 def test_v5_upgrade_preserves_mixes_and_sync(radio_service):

@@ -137,7 +137,6 @@ from lastbridge.platform.credentials import Credentials
 from lastbridge.platform.database import Database
 from lastbridge.platform.migrations import migrate
 from lastbridge.providers.lastfm.client import Lastfm
-from lastbridge.providers.lastfm.session import LastfmSession
 from lastbridge.providers.listenbrainz.client import ListenBrainz
 from lastbridge.providers.listenbrainz.limiter import Limiter
 from lastbridge.providers.metabrainz.oauth import MetaBrainz
@@ -395,7 +394,8 @@ async def bootstrap(
             RadioRepository(database),
             RadioCatalog(catalog),
             library,
-            LastfmSession(lastfm, client),
+            listenbrainz.at("interactive"),
+            listen_auth,
         )
         stations = Stations(StationRepository(database))
         resources.push_async_callback(radio.close)

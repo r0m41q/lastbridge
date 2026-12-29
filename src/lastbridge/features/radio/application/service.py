@@ -9,8 +9,9 @@ from lastbridge.features.radio.application.fallback import SimilarTracks
 from lastbridge.features.radio.application.ports import (
     CatalogAccess,
     LibraryAccess,
+    ListenAuth,
+    ListenProvider,
     RadioStore,
-    TasteProvider,
 )
 from lastbridge.shared.dates import date
 from lastbridge.shared.errors import CatalogError, StorageError
@@ -28,15 +29,15 @@ class Radio:
         repository: RadioStore,
         catalog: CatalogAccess,
         library: LibraryAccess,
-        remote: TasteProvider,
+        listens: ListenProvider,
+        auth: ListenAuth,
     ):
-        self.repository, self.catalog, self.library, self.remote = (
+        self.repository, self.catalog, self.library = (
             repository,
             catalog,
             library,
-            remote,
         )
-        self.similar = SimilarTracks(catalog, remote)
+        self.similar = SimilarTracks(catalog, listens, auth)
         self.cache = OrderedDict()
         self.tasks = {}
         self.warmed = OrderedDict()
@@ -52,19 +53,23 @@ class Radio:
         await asyncio.gather(*tasks, return_exceptions=True)
         self.tasks.clear()
 
-    async def fetch(self, source, fallback=False):
-        key = ("lastfm", source) if fallback else source
+    async def fetch(self, source, user_id=None):
+        """YouTube's radio for source, or with user_id the fallback, asked
+        through that user's ListenBrainz link."""
         try:
             async with asyncio.timeout(DEADLINE):
                 await asyncio.wait_for(self.slots.acquire(), timeout=1)
                 try:
-                    if fallback:
-                        songs = await self.fallback(source)
+                    if user_id is not None:
+                        songs = await self.similar.fallback(user_id, source)
                     else:
                         async with asyncio.timeout(PRIMARY_DEADLINE):
                             songs = await self.catalog.radio(source)
                 finally:
                     self.slots.release()
+            if songs is None:
+                return []  # This user's link failed; others may still ask.
+            key = source if user_id is None else ("fallback", source)
             self.cache[key] = (time.monotonic(), songs)
             self.cache.move_to_end(key)
             while len(self.cache) > 32:
@@ -75,8 +80,10 @@ class Radio:
                 0, "Radio metadata timed out; retry later"
             ) from None
 
-    def task(self, source, fallback=False):
-        key = ("lastfm", source) if fallback else source
+    def task(self, source, user_id=None):
+        # A fallback uses one user's link, so its unfinished work is not
+        # shared with others; its finished result is.
+        key = source if user_id is None else ("fallback", user_id, source)
         if self.closed:
             raise CatalogError(0, "Radio is stopping")
         if key in self.tasks:
@@ -84,7 +91,7 @@ class Radio:
         if len(self.tasks) >= 4:
             raise CatalogError(0, "Radio metadata busy; retry later")
         task = self.tasks[key] = asyncio.create_task(
-            self.fetch(source, fallback)
+            self.fetch(source, user_id)
         )
 
         def finished(done):
@@ -165,9 +172,6 @@ class Radio:
         if self.generations.get(user["id"]) is generation:
             self.repository.publish(user, seed, songs)
 
-    async def fallback(self, source):
-        return await self.similar.fallback(source)
-
     async def songs(self, user, item_id, count):
         self.catalog.read(item_id)  # Validate even a zero-count request.
         if count == 0:
@@ -179,6 +183,9 @@ class Radio:
         generation = object()
         self.generations[user["id"]] = generation
         seed = None
+        # YouTube has no radio for the seed and the fallback offers nothing:
+        # an empty queue, not a failure.
+        nothing = False
         try:
             async with asyncio.timeout(DEADLINE):
                 seed = await self.seed(item_id)
@@ -195,27 +202,29 @@ class Radio:
                     try:
                         candidates = await asyncio.shield(self.task(source))
                     except CatalogError:
-                        candidates = []
-                result = self.filter(user, seed, candidates)
+                        candidates = None  # Failed, unlike an empty radio.
+                result = self.filter(user, seed, candidates or [])
                 # Exhausted pool: allow a fresh YouTube radio at most once a
                 # minute, rather than returning the same recently played songs.
                 if not result and cached and cached[0] < time.monotonic() - 60:
                     try:
                         candidates = await asyncio.shield(self.task(source))
                     except CatalogError:
-                        candidates = []
-                    result = self.filter(user, seed, candidates)
+                        candidates = None
+                    result = self.filter(user, seed, candidates or [])
                 if not result:
-                    fallback = self.cache.get(("lastfm", source))
+                    empty = candidates == []
+                    fallback = self.cache.get(("fallback", source))
                     age = TTL if fallback and fallback[1] else 60
                     if fallback and fallback[0] > time.monotonic() - age:
-                        self.cache.move_to_end(("lastfm", source))
+                        self.cache.move_to_end(("fallback", source))
                         candidates = fallback[1]
                     else:
                         candidates = await asyncio.shield(
-                            self.task(source, fallback=True)
+                            self.task(source, user["id"])
                         )
                     result = self.filter(user, seed, candidates)
+                    nothing = empty and not candidates
                 if not result:
                     raise CatalogError(
                         70, "No unplayed radio tracks available"
@@ -260,6 +269,8 @@ class Radio:
                         return self.library.decorate(
                             user["id"], result[:count]
                         )
+            if nothing:
+                return []
             raise CatalogError(
                 0, "Radio unavailable; try a personal mix or retry later"
             ) from None

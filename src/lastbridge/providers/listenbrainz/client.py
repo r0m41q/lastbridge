@@ -135,6 +135,10 @@ class ListenBrainz:
             raise ValueError("unknown ListenBrainz priority")
         self.client, self.limiter, self.priority = client, limiter, priority
 
+    def at(self, priority):
+        """A client with another priority that shares this one's limiter."""
+        return ListenBrainz(self.client, self.limiter, priority)
+
     async def call(
         self, method, path, *, token=None, params=None, body=None, write=False
     ):

@@ -43,7 +43,19 @@ class ListenTokens:
 
         Raises ListenError: `relink` when the user must link again,
         `pending` when MetaBrainz should be asked again later.
+
+        A refresh runs to its end even if the caller is cancelled, as by a
+        deadline: MetaBrainz may already have replaced the refresh token,
+        and sending the old one again revokes the link.
         """
+        renewal = asyncio.create_task(self.renewed(user_id))
+        # Its failure reaches the caller, unless the caller has given up.
+        renewal.add_done_callback(
+            lambda done: done.cancelled() or done.exception()
+        )
+        return await asyncio.shield(renewal)
+
+    async def renewed(self, user_id: int) -> str:
         async with self.locks.setdefault(user_id, asyncio.Lock()):
             for _ in range(ATTEMPTS):
                 sealed = self.repository.listen_tokens(user_id)

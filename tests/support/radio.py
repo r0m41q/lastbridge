@@ -21,7 +21,7 @@ def track(index, **changes):
 
 
 @pytest.fixture
-def radio_service(sync_service, monkeypatch):
+def radio_service(sync_service, monkeypatch, fake_listenbrainz):
     service = sync_service
     app = service[1]
     app.state.services = replace(
@@ -30,6 +30,8 @@ def radio_service(sync_service, monkeypatch):
             app.state.services.accounts,
             app.state.services.catalog,
             app.state.services.library,
+            fake_listenbrainz.at("interactive"),
+            app.state.services.listen_auth,
         ),
     )
     calls = []

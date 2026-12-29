@@ -5,13 +5,13 @@ from lastbridge.features.radio.adapters.sqlite.repository import (
     RadioRepository,
 )
 from lastbridge.features.radio.application.service import Radio as RadioService
-from lastbridge.providers.lastfm.session import LastfmSession
 
 
-def make_radio(accounts, catalog, library, lastfm=None, client=None):
+def make_radio(accounts, catalog, library, listens, auth):
     return RadioService(
         RadioRepository(accounts.repository.database),
         RadioCatalog(catalog),
         library,
-        LastfmSession(lastfm, client),
+        listens,
+        auth,
     )

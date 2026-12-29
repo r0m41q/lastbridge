@@ -34,6 +34,16 @@ class Gate:
         return await self.oauth.refresh(refresh_token)
 
 
+class SlowAnswer(Gate):
+    """MetaBrainz has rotated the token; its answer is still on the way."""
+
+    async def refresh(self, refresh_token):
+        fresh = await self.oauth.refresh(refresh_token)
+        self.entered += 1
+        await self.open.wait()
+        return fresh
+
+
 def store(accounts, user_id, tokens):
     with accounts.repository.database.transaction() as connection:
         connection.execute(
@@ -120,6 +130,32 @@ def test_expired_access_token_is_renewed_once(token_account, fake_metabrainz):
             "expires": NOW + 2 * HOUR,
         },
     )
+
+
+def test_caller_that_gives_up_does_not_lose_the_new_tokens(
+    token_account, fake_metabrainz
+):
+    accounts, user_id, _, clock = token_account
+    clock.now = NOW + HOUR
+    slow = SlowAnswer(fake_metabrainz)
+    tokens = ListenTokens(
+        accounts.repository, accounts.credentials, slow, clock
+    )
+
+    async def deadline_passes():
+        caller = asyncio.create_task(tokens.bearer(user_id))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert slow.entered == 1
+        caller.cancel()
+        await asyncio.gather(caller, return_exceptions=True)
+        assert caller.cancelled()
+        slow.open.set()
+        return await tokens.bearer(user_id)
+
+    assert asyncio.run(deadline_passes()) == "fake-access-2"
+    assert refreshes(fake_metabrainz) == ["fake-refresh-1"]
+    assert stored(accounts, user_id)[0] == "linked"
 
 
 def test_restart_after_refresh_uses_newest_refresh_token(

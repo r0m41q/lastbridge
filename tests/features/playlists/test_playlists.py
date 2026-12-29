@@ -602,7 +602,8 @@ def test_copy_radio_is_independent_and_does_not_warm_audio(saved_service):
     user = app.state.services.accounts.user("admin")
     with app.state.services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='example' WHERE id=?", (user["id"],)
+            "UPDATE users SET listenbrainz_name='example' WHERE id=?",
+            (user["id"],),
         )
         connection.execute(
             "INSERT INTO radio VALUES(?,?,?,?,?,?)",
