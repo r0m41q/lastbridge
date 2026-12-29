@@ -7,8 +7,15 @@ from lastbridge.features.catalog.domain.documents import (
     number,
     thumbnail,
 )
-from lastbridge.features.catalog.domain.matching import match_recording
-from lastbridge.features.catalog.domain.models import Candidate, Recording
+from lastbridge.features.catalog.domain.matching import (
+    match_album,
+    match_recording,
+)
+from lastbridge.features.catalog.domain.models import (
+    AlbumCandidate,
+    Candidate,
+    Recording,
+)
 from lastbridge.shared.errors import CatalogError
 from lastbridge.shared.recordings import normalize_title
 
@@ -262,3 +269,27 @@ class MetadataDocuments(RadioDocuments):
         if song is None:
             raise CatalogError(70, "Recording unavailable")
         return song
+
+    def match_album(self, rows, artist, title):
+        candidates, originals = [], {}
+        for row in rows.get("albums", [])[:100]:
+            if not isinstance(row, dict):
+                continue
+            source = row.get("browseId")
+            if (
+                not isinstance(source, str)
+                or not source.startswith("MPRE")
+                or not SOURCE.fullmatch(source)
+                or not isinstance(row.get("title"), str)
+                or not isinstance(row.get("artists"), list)
+            ):
+                continue
+            names = tuple(
+                a["name"]
+                for a in row["artists"]
+                if isinstance(a, dict) and isinstance(a.get("name"), str)
+            )
+            candidates.append(AlbumCandidate(source, row["title"], names))
+            originals[source] = row
+        match = match_album(artist, title, candidates)
+        return self.album(originals[match.source_id])

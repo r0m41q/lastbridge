@@ -245,6 +245,18 @@ class Catalog:
         )
         return self.documents.match_loved(rows, artist, title)
 
+    async def match_album(self, artist, title):
+        """The playable songs of the one album with this artist and title."""
+        rows = await self.provider.fetch(
+            {
+                "operation": "search",
+                "query": f"{artist} {title}",
+                "kinds": ["albums"],
+            }
+        )
+        album = self.documents.match_album(rows, artist, title)
+        return (await self.detail(album["id"], "album"))["song"]
+
     async def radio(self, source):
         rows = await self.provider.fetch(
             {"operation": "radio", "source": source}

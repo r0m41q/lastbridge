@@ -17,3 +17,10 @@ class Candidate:
     album: str | None
     duration_seconds: float | None
     catalog_audio: bool
+
+
+@dataclass(frozen=True)
+class AlbumCandidate:
+    source_id: str
+    title: str
+    artists: tuple[str, ...]
