@@ -141,7 +141,10 @@ def test_feature_dependency_direction(feature):
             "adapters.browser",
             "from lastbridge.features.accounts.application import service",
         ),
-        ("domain", "from lastbridge.providers.lastfm.client import Lastfm"),
+        (
+            "domain",
+            "from lastbridge.providers.listenbrainz import client",
+        ),
         (
             "application",
             "from lastbridge.features.playlists.application import service",
@@ -222,7 +225,6 @@ def test_runtime_imports_resolve_without_legacy_feature_facades():
         "lyrics",
         "playlists",
         "recordings",
-        "lastfm",
         "ui",
         "web",
         "subsonic",

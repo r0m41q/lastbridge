@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import json
 import time
@@ -6,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 from xml.etree.ElementTree import fromstring
 
-import httpx
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi.testclient import TestClient
@@ -27,14 +25,9 @@ from support.metabrainz import CLIENT_ID
 from lastbridge.app import create_app
 from lastbridge.config import Settings
 from lastbridge.features.accounts.domain.security import digest
-from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.metabrainz.oauth import challenge
-from lastbridge.shared.lastfm import LastfmError
 from lastbridge.shared.listening import ListenError
 from lastbridge.transport.browser.dependencies import COOKIE
-
-LASTFM_TOKEN = "a" * 32
-LASTFM_SESSION = "c" * 32
 
 
 def test_migration_restart_encryption_and_recovery(tmp_path):
@@ -69,7 +62,7 @@ def test_migration_restart_encryption_and_recovery(tmp_path):
     assert store.repository.database.path.stat().st_mode & 0o777 == 0o600
     assert (tmp_path / "credentials.key").stat().st_mode & 0o777 == 0o600
     with store.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
     store.reset_password("admin", "replacement browser password")
     assert store.session(token) is None
     assert store.client_user({"apiKey": secret}) is None
@@ -94,7 +87,7 @@ def test_missing_or_wrong_key_does_not_silently_replace_credentials(tmp_path):
 def test_newer_database_refused(tmp_path):
     store = make_accounts(tmp_path)
     with store.repository.database.transaction() as connection:
-        connection.execute("PRAGMA user_version=28")
+        connection.execute("PRAGMA user_version=29")
     with pytest.raises(RuntimeError, match="newer"):
         make_accounts(tmp_path)
 
@@ -515,59 +508,6 @@ def test_login_rate_limit_expires_and_is_shared_across_requests(tmp_path):
     assert store.login("alice", PASSWORD, "test")
 
 
-def test_lastfm_signature_and_only_valid_session_is_accepted(tmp_path):
-    adapter = Lastfm("1" * 32, "2" * 32)
-    observed = []
-
-    def respond(request):
-        observed.append(request)
-        return httpx.Response(
-            200,
-            json={"session": {"name": "provider-user", "key": LASTFM_SESSION}},
-        )
-
-    async def run():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(respond)
-        ) as client:
-            return await adapter.exchange(client, LASTFM_TOKEN)
-
-    assert asyncio.run(run()) == ("provider-user", LASTFM_SESSION)
-    values = dict(observed[0].url.params)
-    message = (
-        "api_key"
-        + "1" * 32
-        + "methodauth.getSessiontoken"
-        + LASTFM_TOKEN
-        + "2" * 32
-    )
-    assert (
-        values["api_sig"]
-        == hashlib.md5(message.encode(), usedforsecurity=False).hexdigest()
-    )
-    assert observed[0].url.scheme == "https"
-    assert "2" * 32 not in str(observed[0].url)
-
-
-@pytest.mark.parametrize(
-    "result", [{"error": 9}, {}, {"session": {"name": "name", "key": ""}}]
-)
-def test_lastfm_provider_errors_are_safe(tmp_path, result):
-
-    async def run():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(200, json=result)
-            )
-        ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(
-                client, LASTFM_TOKEN
-            )
-
-    with pytest.raises(LastfmError, match="start a new link"):
-        asyncio.run(run())
-
-
 def test_security_headers_secure_cookies_and_no_configuration_leaks(tmp_path):
     app = create_app(
         Settings(
@@ -588,7 +528,6 @@ def test_security_headers_secure_cookies_and_no_configuration_leaks(tmp_path):
         )
         policy = response.headers["content-security-policy"]
         assert "form-action 'self' https://metabrainz.org;" in policy
-        assert "last.fm" not in policy
         login(client)
         page = client.get("/")
         assert "configure ListenBrainz linking" in page.text
@@ -670,25 +609,6 @@ def test_account_page_escapes_provider_text_and_hides_other_user(service):
     assert "admin" not in response.text
 
 
-def test_lastfm_network_error_does_not_expose_request_secrets(tmp_path):
-
-    def fail(request):
-        raise httpx.ReadTimeout(f"secret URL: {request.url}")
-
-    async def run():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(fail)
-        ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(
-                client, LASTFM_TOKEN
-            )
-
-    with pytest.raises(LastfmError) as error:
-        asyncio.run(run())
-    assert LASTFM_TOKEN not in str(error.value)
-    assert "secret URL" not in str(error.value)
-
-
 @pytest.mark.parametrize(
     "origin",
     [
@@ -703,35 +623,6 @@ def test_public_origin_rejects_credentials_and_non_origin_urls(origin):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, public_url=origin)
-
-
-@pytest.mark.parametrize(
-    "key,secret",
-    [
-        ("sensitive-invalid-key", "2" * 32),
-        ("1" * 32, "sensitive-invalid-secret"),
-        ("1" * 32, ""),
-        ("", "2" * 32),
-    ],
-)
-def test_invalid_environment_credentials_are_rejected_safely(key, secret):
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError) as error:
-        Settings(_env_file=None, lastfm_api_key=key, lastfm_api_secret=secret)
-    for value in (key, secret):
-        if value:
-            assert value not in str(error.value)
-
-
-def test_empty_compose_credentials_are_optional():
-    settings = Settings(
-        _env_file=None, lastfm_api_key="", lastfm_api_secret=""
-    )
-    assert not Lastfm(
-        settings.lastfm_api_key.get_secret_value(),
-        settings.lastfm_api_secret.get_secret_value(),
-    ).configured
 
 
 def test_environment_credentials_enable_linking_and_are_redacted(
@@ -772,16 +663,17 @@ def test_environment_credentials_enable_linking_and_are_redacted(
 
 
 def test_dotenv_credentials_are_loaded_locally(tmp_path, monkeypatch):
-    monkeypatch.delenv("LASTBRIDGE_LASTFM_API_KEY", raising=False)
-    monkeypatch.delenv("LASTBRIDGE_LASTFM_API_SECRET", raising=False)
+    monkeypatch.delenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", raising=False)
+    monkeypatch.delenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", raising=False)
     dotenv = tmp_path / ".env"
     dotenv.write_text(
-        "LASTBRIDGE_LASTFM_API_KEY=" + "c" * 32 + "\n"
-        "LASTBRIDGE_LASTFM_API_SECRET=" + "d" * 32 + "\n"
+        "LASTBRIDGE_METABRAINZ_CLIENT_ID=dotenv-client\n"
+        "LASTBRIDGE_METABRAINZ_CLIENT_SECRET=dotenv-secret\n"
     )
     settings = Settings(_env_file=dotenv)
-    assert settings.lastfm_api_key.get_secret_value() == "c" * 32
-    assert settings.lastfm_api_secret.get_secret_value() == "d" * 32
+    assert settings.metabrainz_client_id == "dotenv-client"
+    secret = settings.metabrainz_client_secret.get_secret_value()
+    assert secret == "dotenv-secret"
 
 
 def test_browser_form_origin_and_referrer_policy(service):
@@ -838,22 +730,3 @@ def test_invalid_callback_code_does_not_consume_flow(service, code):
     assert finish_link(client, state, code).status_code == 400
     assert not metabrainz.calls
     assert finish_link(client, state).status_code == 303
-
-
-def test_opaque_non_hex_session_key_is_accepted_without_exposure():
-    key = "Synthetic_session-Key_WithChars9"
-
-    async def run():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(
-                    200,
-                    json={"session": {"name": "provider-user", "key": key}},
-                )
-            )
-        ) as client:
-            return await Lastfm("1" * 32, "2" * 32).exchange(
-                client, LASTFM_TOKEN
-            )
-
-    assert asyncio.run(run()) == ("provider-user", key)

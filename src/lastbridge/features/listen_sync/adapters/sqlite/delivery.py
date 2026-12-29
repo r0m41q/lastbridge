@@ -53,7 +53,7 @@ class DeliveryRepository:
         """Ask for a relink, unless the user relinked meanwhile."""
         with self.database.transaction() as connection:
             connection.execute(
-                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "UPDATE users SET link_status='relink',"
                 "listenbrainz_tokens=NULL "
                 "WHERE id=? AND link_status='linked' "
                 "AND listenbrainz_tokens=?",

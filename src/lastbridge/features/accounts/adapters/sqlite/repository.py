@@ -148,7 +148,7 @@ class AccountRepository:
     def mark_relink(self, user_id):
         with self.database.transaction() as connection:
             connection.execute(
-                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "UPDATE users SET link_status='relink',"
                 "listenbrainz_tokens=NULL WHERE id=?",
                 (user_id,),
             )
@@ -176,7 +176,7 @@ class AccountRepository:
         """Mark relink only if the link still holds `old`."""
         with self.database.transaction() as connection:
             result = connection.execute(
-                "UPDATE users SET link_status='relink',lastfm_secret=NULL,"
+                "UPDATE users SET link_status='relink',"
                 "listenbrainz_tokens=NULL WHERE id=? "
                 "AND link_status='linked' AND listenbrainz_tokens=?",
                 (user_id, old),

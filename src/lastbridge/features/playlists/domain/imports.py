@@ -8,6 +8,7 @@ from lastbridge.shared.errors import CatalogError
 
 DAY = 86400
 MAX_ENTRIES = 1000
+PLAYLIST_ID = r"(?:PL|OLAK5uy_|RDCLAK)[A-Za-z0-9_-]{8,120}"
 
 
 @dataclass(frozen=True)
@@ -42,10 +43,6 @@ def reviewed_entries(entries, decisions):
     ]
 
 
-def lastfm_source(source):
-    return source.startswith("lastfm:")
-
-
 def refresh_days(value):
     if (
         not isinstance(value, str)
@@ -58,36 +55,32 @@ def refresh_days(value):
     return int(value)
 
 
-def playlist_source(value, lastfm_name=None):
-    if isinstance(value, str) and len(value) <= 2048:
-        value = value.strip()
-        playlist_id = value if re.fullmatch(r"[0-9]{1,20}", value) else None
-        try:
-            url = urlsplit(value)
-            if (
-                url.scheme == "https"
-                and url.hostname in {"www.last.fm", "last.fm"}
-                and url.port in (None, 443)
-                and url.username is None
-                and url.password is None
-            ):
-                match = re.fullmatch(
-                    r"/(?:[a-z]{2}/)?user/[^/]+/playlists/([0-9]{1,20})/?",
-                    url.path,
-                )
-                playlist_id = match[1] if match else None
-        except ValueError:
-            pass
-        if playlist_id is not None:
-            if not isinstance(lastfm_name, str) or not re.fullmatch(
-                r"[A-Za-z0-9_-]{1,64}", lastfm_name
-            ):
-                raise CatalogError(10, "Link Last.fm before importing")
-            return f"lastfm:{lastfm_name}:{int(playlist_id)}"
+def retired_source(value):
+    """Whether this was once a way to name a Last.fm playlist."""
+    if not isinstance(value, str) or len(value) > 2048:
+        return False
+    value = value.strip()
+    try:
+        host = urlsplit(value).hostname or ""
+    except ValueError:
+        return False
+    return (
+        re.fullmatch(r"[0-9]+", value) is not None
+        or host == "last.fm"
+        or host.endswith(".last.fm")
+    )
+
+
+def playlist_source(value):
+    if retired_source(value):
+        raise CatalogError(10, "Last.fm playlists can no longer be imported")
     try:
         if not isinstance(value, str) or len(value) > 2048:
             raise ValueError
-        url = urlsplit(value.strip())
+        value = value.strip()
+        if re.fullmatch(PLAYLIST_ID, value):
+            return value
+        url = urlsplit(value)
         query = parse_qs(url.query)
         (source,) = query.get("list", [])
         if (
@@ -99,13 +92,9 @@ def playlist_source(value, lastfm_name=None):
             or url.password is not None
             or url.path != "/playlist"
             or url.fragment
-            or not re.fullmatch(
-                r"(?:PL|OLAK5uy_|RDCLAK)[A-Za-z0-9_-]{8,120}", source
-            )
+            or not re.fullmatch(PLAYLIST_ID, source)
         ):
             raise ValueError
         return source
     except ValueError, AttributeError, TypeError:
-        raise CatalogError(
-            10, "Enter a YouTube or Last.fm playlist URL, or Last.fm ID"
-        ) from None
+        raise CatalogError(10, "Enter a YouTube playlist URL or ID") from None

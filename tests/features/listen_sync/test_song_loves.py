@@ -710,8 +710,6 @@ def test_worker_sends_song_loves_and_shutdown_cancels_inflight(
 ):
     service = sync_service
     services = service[1].state.services
-    # Song loves need no Last.fm application key.
-    services.lastfm.api_key = ""
     document = search(service)["song"][0]
     get(service, "star", id=document["id"])
     started = asyncio.Event()

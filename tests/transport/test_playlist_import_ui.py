@@ -90,8 +90,7 @@ def test_unlinked_admin_can_manage_shared_chart(imported_service):
     client, app, _, _ = service
     with app.state.services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET link_status='unlinked',"
-            "lastfm_name=NULL,lastfm_secret=NULL WHERE username='admin'"
+            "UPDATE users SET link_status='unlinked' WHERE username='admin'"
         )
     token = browser(service)
     assert user(service)["link_status"] == "unlinked"
@@ -148,7 +147,8 @@ def test_unlinked_admin_can_manage_shared_chart(imported_service):
         == 200
     )
     assert imports.rows(user(service)) == []
-    assert user(service)["lastfm_secret"] is None
+    assert user(service)["link_status"] == "unlinked"
+    assert user(service)["listenbrainz_tokens"] is None
 
 
 @pytest.mark.parametrize(
@@ -173,7 +173,7 @@ def test_unlinked_listener_cannot_access_playlist_browser(service, path):
     else:
         response = client.post(path, data={"csrf": token})
     assert response.status_code == 403
-    assert response.json() == {"detail": "Link Last.fm first"}
+    assert response.json() == {"detail": "Link ListenBrainz first"}
 
 
 def test_unlinked_admin_can_rename_shared_chart(imported_service):

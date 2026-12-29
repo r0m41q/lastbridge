@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from support.imports import accept, accept_lastfm, browser, user
+from support.imports import URL, accept, browser, due, user
 from support.library import run
 
 from lastbridge.features.playlists.adapters.sqlite.imports import (
@@ -13,12 +13,12 @@ from lastbridge.features.playlists.domain.imports import DAY
 from lastbridge.shared.errors import CatalogError
 
 
-def test_owner_sets_private_interval_in_report(lastfm_imported_service):
-    service, imports, _, calls = lastfm_imported_service
-    item_id = accept_lastfm(lastfm_imported_service)
-    owner = user(service, "alice")
+def test_admin_sets_chart_interval_in_report(imported_service):
+    service, imports, _, calls = imported_service
+    item_id = accept(imported_service, shared=True)
+    owner = user(service)
     before = imports.get(owner, item_id)
-    token = browser(service, "alice")
+    token = browser(service)
     path = f"/playlist-imports/{item_id}/schedule"
     client = service[0]
     page = client.get(f"/playlist-imports/{item_id}")
@@ -44,33 +44,27 @@ def test_owner_sets_private_interval_in_report(lastfm_imported_service):
     # A newly constructed repository reads the durable saved schedule.
     reopened = ImportRepository(service[1].state.services.database)
     assert reopened.get(owner, item_id)["refresh_days"] == 7
-    admin_token = browser(service)
-    assert (
-        client.post(path, data={"csrf": admin_token, "days": "2"}).status_code
-        == 404
-    )
-    assert imports.get(owner, item_id)["refresh_days"] == 7
 
 
 @pytest.mark.parametrize(
     "days", ["", "0", "-1", "1.5", "36501", "x", "١", "1" * 5000]
 )
-def test_private_interval_validation(lastfm_imported_service, days):
-    service, imports, _, _ = lastfm_imported_service
-    item_id = accept_lastfm(lastfm_imported_service)
-    token = browser(service, "alice")
+def test_chart_interval_validation(imported_service, days):
+    service, imports, _, _ = imported_service
+    item_id = accept(imported_service, shared=True)
+    token = browser(service)
     response = service[0].post(
         f"/playlist-imports/{item_id}/schedule",
         data={"csrf": token, "days": days},
     )
     assert response.status_code == (413 if len(days) > 4096 else 400)
-    assert imports.get(user(service, "alice"), item_id)["refresh_days"] == 1
+    assert imports.get(user(service), item_id)["refresh_days"] == 1
 
 
-def test_private_schedule_races_and_retry_deadlines(lastfm_imported_service):
-    service, imports, state, _ = lastfm_imported_service
-    item_id = accept_lastfm(lastfm_imported_service)
-    owner = user(service, "alice")
+def test_chart_schedule_races_and_retry_deadlines(imported_service):
+    service, imports, state, _ = imported_service
+    item_id = accept(imported_service, shared=True)
+    owner = user(service)
     before = imports.get(owner, item_id)
     # The successful in-flight publication uses the newest interval.
     job = imports.repository.claim(item_id)
@@ -110,10 +104,10 @@ def test_private_schedule_races_and_retry_deadlines(lastfm_imported_service):
 
 
 @pytest.mark.parametrize("action", ["pause", "cancel"])
-def test_interval_edit_preserves_stopped_job(lastfm_imported_service, action):
-    service, imports, _, _ = lastfm_imported_service
-    item_id = accept_lastfm(lastfm_imported_service)
-    owner = user(service, "alice")
+def test_interval_edit_preserves_stopped_job(imported_service, action):
+    service, imports, _, _ = imported_service
+    item_id = accept(imported_service, shared=True)
+    owner = user(service)
     run(service, imports.refresh, owner, item_id)
     imports.control(owner, item_id, action)
     stopped = imports.get(owner, item_id)
@@ -149,6 +143,16 @@ def test_shared_report_interval_is_admin_only(imported_service):
     assert imports.get(user(service), item_id)["refresh_days"] == 6
 
 
+def test_private_import_refreshes_only_when_asked(imported_service):
+    service, imports, _, calls = imported_service
+    item_id = accept(imported_service)
+    due(service, item_id)
+    assert not run(service, imports.refresh_one)
+    run(service, imports.refresh, user(service), item_id)
+    assert run(service, imports.refresh_one)
+    assert len(calls) == 2
+
+
 def test_draft_and_manual_private_youtube_have_no_schedule(imported_service):
     service, imports, _, _ = imported_service
     private = accept(imported_service)
@@ -159,11 +163,7 @@ def test_draft_and_manual_private_youtube_have_no_schedule(imported_service):
     )
     with pytest.raises(CatalogError, match="manually"):
         imports.schedule(user(service), private, "2")
-    with service[1].state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE users SET lastfm_name='linked-user' WHERE username='admin'"
-        )
-    draft = run(service, imports.preview, user(service), "12354876")
+    draft = run(service, imports.preview, user(service), URL)
     response = service[0].post(
         f"/playlist-imports/{draft}/schedule",
         data={"csrf": token, "days": "2"},

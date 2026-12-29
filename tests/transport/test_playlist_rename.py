@@ -3,7 +3,6 @@ from support.catalog import body, get, search
 from support.imports import (
     URL,
     accept,
-    accept_lastfm,
     browser,
     user,
 )
@@ -52,26 +51,14 @@ def test_local_playlist_rename_preserves_tracks_and_metadata(saved_service):
     assert playlists.get(owner, item["id"]) == after
 
 
-@pytest.mark.parametrize(
-    "fixture_name,shared",
-    [
-        ("imported_service", False),
-        ("imported_service", True),
-        ("lastfm_imported_service", False),
-    ],
-)
+@pytest.mark.parametrize("shared", [False, True])
 def test_import_rename_survives_refresh_and_can_reset(
-    request, fixture_name, shared
+    imported_service, shared
 ):
-    bundle = request.getfixturevalue(fixture_name)
-    service, imports, state, calls = bundle
+    service, imports, state, calls = imported_service
     name = "admin" if shared else "alice"
     owner = user(service, name)
-    item_id = (
-        accept_lastfm(bundle)
-        if fixture_name == "lastfm_imported_service"
-        else accept(bundle, name=name, shared=shared)
-    )
+    item_id = accept(imported_service, name=name, shared=shared)
     token = browser(service, name)
     client = service[0]
     path = f"/playlist-imports/{item_id}/rename"
@@ -103,8 +90,7 @@ def test_import_rename_survives_refresh_and_can_reset(
     ):
         assert after[field] == before[field]
     assert len(calls) == fetched
-    if fixture_name == "imported_service":
-        state["title"] = "New source name"
+    state["title"] = "New source name"
     assert run(service, imports.load, job)
     refreshed = imports.get(owner, item_id)
     assert refreshed["title"] == 'My <&> "playlist"'
@@ -121,11 +107,7 @@ def test_import_rename_survives_refresh_and_can_reset(
     )
     reset = imports.get(owner, item_id)
     assert reset["custom_title"] is None
-    assert reset["title"] == (
-        "New source name"
-        if fixture_name == "imported_service"
-        else "Last.fm playlist 12354876"
-    )
+    assert reset["title"] == "New source name"
     token = browser(service, "alice" if shared else "admin")
     page = client.get(f"/playlist-imports/{item_id}")
     assert f'action="{path}"' not in page.text

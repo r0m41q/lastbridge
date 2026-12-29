@@ -34,32 +34,12 @@ class Settings(BaseSettings):
     mix_inactive_days: int = Field(default=7, ge=1, le=3650)
     # One mix song lookup starts at most this often, for the whole server.
     mix_lookup_seconds: int = Field(default=120, ge=10, le=3600)
-    lastfm_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
-    lastfm_api_secret: SecretStr = Field(default=SecretStr(""), repr=False)
     metabrainz_client_id: str = ""
     metabrainz_client_secret: SecretStr = Field(
         default=SecretStr(""), repr=False
     )
     jellyfin_scan_url: str = ""
     jellyfin_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
-
-    @field_validator("lastfm_api_key", "lastfm_api_secret")
-    @classmethod
-    def validate_lastfm_credential(cls, value: SecretStr) -> SecretStr:
-        raw = value.get_secret_value()
-        if raw and not re.fullmatch(r"[a-fA-F0-9]{32}", raw):
-            raise ValueError(
-                "Last.fm credentials must contain 32 hex characters"
-            )
-        return value
-
-    @model_validator(mode="after")
-    def validate_lastfm_pair(self):
-        if bool(self.lastfm_api_key.get_secret_value()) != bool(
-            self.lastfm_api_secret.get_secret_value()
-        ):
-            raise ValueError("Set both Last.fm API key and API secret")
-        return self
 
     @field_validator("metabrainz_client_id")
     @classmethod

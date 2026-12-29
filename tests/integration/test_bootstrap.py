@@ -30,7 +30,7 @@ def columns(connection, table):
 
 def assert_listenbrainz_schema(store):
     with store.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
         assert {"listenbrainz_name", "listenbrainz_tokens"} <= columns(
             connection, "users"
         )
@@ -60,7 +60,7 @@ def assert_listenbrainz_schema(store):
         assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
-def test_fresh_database_is_created_at_version_27(tmp_path):
+def test_fresh_database_is_created_at_version_28(tmp_path):
     assert_listenbrainz_schema(make_accounts(tmp_path))
 
 
@@ -69,12 +69,9 @@ def test_version_24_database_gains_listenbrainz_link_columns(tmp_path):
     store.create_user("admin", PASSWORD, bootstrap=True)
     token = store.login("admin", PASSWORD, "test")
     session = store.session(token)
-    # Rebuild the version-24 shape, with a pending Last.fm link flow.
+    # Rebuild the version-24 shape, with a pending link flow.
     with store.repository.database.transaction() as connection:
-        connection.execute(
-            "UPDATE users SET lastfm_name='fm-user',lastfm_secret='sealed',"
-            "link_status='linked'"
-        )
+        connection.execute("UPDATE users SET link_status='linked'")
         connection.execute("ALTER TABLE users DROP COLUMN listenbrainz_name")
         connection.execute("ALTER TABLE users DROP COLUMN listenbrainz_tokens")
         connection.execute("ALTER TABLE link_flows DROP COLUMN verifier")
@@ -88,7 +85,8 @@ def test_version_24_database_gains_listenbrainz_link_columns(tmp_path):
     with migrated.repository.database.connection() as connection:
         assert not connection.execute("SELECT 1 FROM link_flows").fetchall()
     user = migrated.user("admin")
-    assert (user["lastfm_name"], user["link_status"]) == ("fm-user", "linked")
+    # Nobody had a ListenBrainz link, so the last migration asks for one.
+    assert user["link_status"] == "unlinked"
     assert user["listenbrainz_name"] is None
     assert user["listenbrainz_tokens"] is None
     assert migrated.session(token)["id"] == user["id"]
@@ -100,6 +98,7 @@ def test_version_25_database_gains_listen_check_schema(tmp_path):
     store.create_user("admin", PASSWORD, bootstrap=True)
     # Rebuild the version-25 shape, with a love waiting to be sent.
     with store.repository.database.transaction() as connection:
+        connection.execute("UPDATE users SET listenbrainz_name='Listener'")
         connection.execute("DROP TABLE listen_recordings")
         connection.execute("ALTER TABLE love_outbox DROP COLUMN sent_msid")
         connection.execute("ALTER TABLE love_outbox DROP COLUMN album")

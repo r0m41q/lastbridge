@@ -36,18 +36,12 @@ def loves(tracks, pages=1):
 @pytest.fixture
 def sync_service(tmp_path, fake_listenbrainz, fake_metabrainz):
     """admin and alice, linked to ListenBrainz as admin-lb and alice-lb,
-    with MetaBrainz configured.
-
-    Their Last.fm links (admin-fm, alice-fm) remain for the features that
-    have not moved to ListenBrainz yet.
-    """
+    with MetaBrainz configured."""
     app = create_app(
         Settings(
             _env_file=None,
             data_dir=tmp_path / "data",
             public_url="http://testserver",
-            lastfm_api_key="1" * 32,
-            lastfm_api_secret="2" * 32,
         ),
         metabrainz=fake_metabrainz,
         listenbrainz=fake_listenbrainz,
@@ -62,12 +56,9 @@ def sync_service(tmp_path, fake_listenbrainz, fake_metabrainz):
             user = app.state.services.accounts.user(name)
             with app.state.services.database.transaction() as connection:
                 connection.execute(
-                    "UPDATE users SET lastfm_name=?,lastfm_secret=?,"
-                    "listenbrainz_name=?,listenbrainz_tokens=?,"
-                    "link_status='linked' WHERE id=?",
+                    "UPDATE users SET listenbrainz_name=?,"
+                    "listenbrainz_tokens=?,link_status='linked' WHERE id=?",
                     (
-                        name + "-fm",
-                        app.state.services.accounts.encrypt(name + "-session"),
                         name + "-lb",
                         tokens(app, name),
                         user["id"],

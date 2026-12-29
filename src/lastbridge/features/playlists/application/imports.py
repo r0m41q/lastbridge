@@ -13,7 +13,6 @@ from lastbridge.features.playlists.application.import_ports import (
 )
 from lastbridge.features.playlists.domain.imports import (
     Snapshot,
-    lastfm_source,
     playlist_source,
     refresh_days,
 )
@@ -34,11 +33,9 @@ class Imports:
         provider: SnapshotProvider,
         catalog: ImportCatalog,
         library: ImportLibrary,
-        lastfm_provider: SnapshotProvider | None = None,
     ):
         self.repository, self.provider = repository, provider
         self.catalog, self.library = catalog, library
-        self.lastfm_provider = lastfm_provider
         self.task = None
         self.slot = asyncio.Lock()
         self.wake = asyncio.Event()
@@ -59,9 +56,7 @@ class Imports:
         result = {
             "id": row["id"],
             "name": row["title"],
-            "comment": "Last.fm import"
-            if lastfm_source(row["source"])
-            else "YouTube import",
+            "comment": "YouTube import",
             "owner": "Lastbridge" if row["shared"] else user["username"],
             "public": bool(row["shared"]),
             "readonly": True,
@@ -79,14 +74,7 @@ class Imports:
     async def preview(self, user, url, shared=False):
         if shared and not user["admin"]:
             raise CatalogError(50, "Administrator access required")
-        source = playlist_source(
-            url,
-            user.get("lastfm_name")
-            if user.get("link_status") in ("linked", "relink")
-            else None,
-        )
-        if lastfm_source(source) and shared:
-            raise CatalogError(10, "Last.fm playlist imports must be private")
+        source = playlist_source(url)
         item_id = self.repository.enqueue(user, source, shared)
         self.wake.set()
         return item_id
@@ -152,15 +140,9 @@ class Imports:
         row = self.writable(user, item_id)
         if not row["ready"]:
             raise CatalogError(10, "Confirm the preview first")
-        if row["shared"]:
-            self.schedule_shared(user, item_id, days)
-            return
-        if not lastfm_source(row["source"]):
+        if not row["shared"]:
             raise CatalogError(10, "This import refreshes manually")
-        self.repository.schedule_private(
-            user["id"], item_id, refresh_days(days)
-        )
-        self.wake.set()
+        self.schedule_shared(user, item_id, days)
 
     def confirm(self, user, item_id):
         return self.repository.confirm(user, item_id)
@@ -195,19 +177,13 @@ class Imports:
             job["total"],
         )
         try:
-            provider = self.provider
-            if lastfm_source(job["source"]):
-                self.repository.verify_lastfm_owner(job)
-                provider = self.lastfm_provider
-                if provider is None:
-                    raise CatalogError(0, "Last.fm imports unavailable")
             if phase == "fetch":
-                progress = await provider.prepare(job["source"], progress)
+                progress = await self.provider.prepare(job["source"], progress)
                 if not self.repository.checkpoint(job, progress):
                     return False
                 phase = "resolve"
             while len(progress["entries"]) < len(progress["tracks"]):
-                progress = await provider.batch(progress)
+                progress = await self.provider.batch(progress)
                 if not self.repository.checkpoint(job, progress):
                     return False
                 logger.debug(

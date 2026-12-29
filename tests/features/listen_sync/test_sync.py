@@ -771,7 +771,7 @@ def test_v3_migration_preserves_favorites_credentials_and_audio_intent(
     )
     assert make_catalog(migrated).read(song["id"])["document"] == song
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
         assert (
             connection.execute("SELECT count(*) FROM favorites").fetchone()[0]
             == 1
@@ -1098,8 +1098,6 @@ def test_actual_background_delivery_wakes_after_report(
 ):
     service = sync_service
     sync = service[1].state.services.sync
-    # Delivery to ListenBrainz needs no Last.fm application key.
-    service[1].state.services.lastfm.api_key = ""
     run(service, sync.start)
     report(service)
 

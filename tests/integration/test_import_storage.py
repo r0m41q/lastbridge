@@ -19,6 +19,11 @@ def test_schema_nine_upgrade_and_backup_restore_preserve_existing_state(
     key = (directory / "credentials.key").read_bytes()
     # Simulate the previous schema, with actual catalog/account state present.
     with account.repository.database.transaction() as connection:
+        # Accounts with a ListenBrainz link keep it through the upgrade.
+        connection.execute(
+            "UPDATE users SET listenbrainz_name=username,"
+            "listenbrainz_tokens='sealed' WHERE link_status='linked'"
+        )
         connection.execute("DROP TABLE playlist_imports")
         connection.execute("DROP TABLE media_files")
         connection.execute("PRAGMA user_version=9")
@@ -40,7 +45,7 @@ def test_schema_nine_upgrade_and_backup_restore_preserve_existing_state(
         }
     migrated = make_accounts(directory)
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
         assert (
             connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         )

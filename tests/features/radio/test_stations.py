@@ -159,7 +159,7 @@ def test_head_station_mutations_are_inert(catalog_service, method):
     assert stations.list() == before
 
 
-def test_station_authentication_without_lastfm(catalog_service):
+def test_station_authentication_uses_the_client_password(catalog_service):
     client, app, _, _ = catalog_service
     assert (
         body(

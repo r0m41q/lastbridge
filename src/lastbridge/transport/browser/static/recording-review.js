@@ -280,7 +280,7 @@
       }
       const actions = node("div", undefined, "review-entry-actions");
       if (entry.skipped) {
-        this.detail.append(node("p", entry.kind === "playlist" ? "Excluded from this playlist." : "Kept on Last.fm; excluded from local Favorites."));
+        this.detail.append(node("p", entry.kind === "playlist" ? "Excluded from this playlist." : "Kept on ListenBrainz; excluded from local Favorites."));
         actions.append(button("Restore track", () => this.save(entry, "restore")));
       } else if (entry.kind === "playlist" || (entry.kind === "love" && !entry.song_id)) {
         actions.append(button("Skip track", () => this.save(entry, "skip")));

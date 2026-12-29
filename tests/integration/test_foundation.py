@@ -181,17 +181,17 @@ def test_requests_do_not_log_credentials(
         assert secret not in application_messages
 
 
-@pytest.mark.parametrize("api_key", ["", "private-invalid-key"])
-def test_invalid_lastfm_environment_does_not_log_credentials(
-    tmp_path, api_key
+@pytest.mark.parametrize("client_id", ["", "private invalid id"])
+def test_invalid_metabrainz_environment_does_not_log_credentials(
+    tmp_path, client_id
 ):
-    secret = "abcdef0123456789" * 2
+    secret = "private-client-secret"
     result = subprocess.run(
         [sys.executable, "-m", "lastbridge"],
         env=os.environ
         | {
-            "LASTBRIDGE_LASTFM_API_KEY": api_key,
-            "LASTBRIDGE_LASTFM_API_SECRET": secret,
+            "LASTBRIDGE_METABRAINZ_CLIENT_ID": client_id,
+            "LASTBRIDGE_METABRAINZ_CLIENT_SECRET": secret,
         },
         cwd=tmp_path,
         capture_output=True,
@@ -201,4 +201,4 @@ def test_invalid_lastfm_environment_does_not_log_credentials(
     assert result.returncode == 2
     assert "Invalid configuration" in result.stderr
     assert secret not in result.stderr + result.stdout
-    assert "private-invalid-key" not in result.stderr + result.stdout
+    assert "private invalid id" not in result.stderr + result.stdout

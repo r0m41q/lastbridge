@@ -137,9 +137,7 @@ def test_album_histories_and_favorites_are_private_per_user(history_service):
         "uncertain",
     ],
 )
-def test_local_history_is_independent_of_lastfm_delivery(
-    history_service, state
-):
+def test_local_history_is_independent_of_delivery(history_service, state):
     case = history_service
     submit(case, 0, 10)
     with case.service[1].state.services.database.transaction() as connection:

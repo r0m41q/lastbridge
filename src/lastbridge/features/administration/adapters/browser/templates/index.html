@@ -30,9 +30,9 @@
     <h2 id="users-heading">Users</h2>
     <p>Saved size includes downloaded likes and kept playlists. Shared files appear in each owner's size; exclusive size counts files retained by one user.</p>
     <div class="table-scroll"><table>
-      <thead><tr><th scope="col">User</th><th scope="col">Last.fm</th><th scope="col">Downloaded / retained</th><th scope="col">Saved size</th><th scope="col">Exclusive size</th><th scope="col">Downloads</th></tr></thead>
+      <thead><tr><th scope="col">User</th><th scope="col">ListenBrainz</th><th scope="col">Downloaded / retained</th><th scope="col">Saved size</th><th scope="col">Exclusive size</th><th scope="col">Downloads</th></tr></thead>
       <tbody>{% for account in users %}
-        <tr><th scope="row"><a href="#user-{{ account.id }}">{{ account.username }}</a>{% if account.admin %} · Admin{% endif %}</th><td>{{ account.lastfm_name or '—' }} · {{ account.link_status }}</td><td>{{ account.downloaded }} / {{ account.retained }}</td><td>{{ size(account.logical_bytes) }}</td><td>{{ size(account.exclusive_bytes) }}</td><td>{% for state, count in account.downloads.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+        <tr><th scope="row"><a href="#user-{{ account.id }}">{{ account.username }}</a>{% if account.admin %} · Admin{% endif %}</th><td>{{ account.listenbrainz_name or '—' }} · {{ account.link_status }}</td><td>{{ account.downloaded }} / {{ account.retained }}</td><td>{{ size(account.logical_bytes) }}</td><td>{{ size(account.exclusive_bytes) }}</td><td>{% for state, count in account.downloads.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
       {% endfor %}</tbody>
     </table></div>
     {% for account in users %}
@@ -43,7 +43,7 @@
         <h3>Personal mixes</h3>
         {% if account.mix %}<p>{{ 'Running' if account.mix.running else 'Refresh failed' if account.mix.error else 'Ready' if account.mix.updated else 'Waiting for first refresh' }}</p>{% else %}<p>No mixes yet.</p>{% endif %}
         {% if account.link_status == 'linked' %}{{ action('/admin/users/' ~ account.id ~ '/mixes', user.csrf, 'Queue mix refresh') }}{% endif %}
-        <h3>Last.fm loved tracks</h3>
+        <h3>ListenBrainz loved tracks</h3>
         {% if account.import %}
           <p>{{ account.import.state }} · {{ account.import.fetched }} fetched · page {{ account.import.next_page }}{% if account.import.total_pages %} of {{ account.import.total_pages }}{% endif %}{% if account.import.error %} · Import needs attention{% endif %}</p>
           <div class="actions">
@@ -59,7 +59,7 @@
         {% if account.link_status == 'linked' %}{{ action('/admin/users/' ~ account.id ~ '/retry-scrobbles', user.csrf, 'Retry failed scrobbles') }}{% endif %}
         <details>
           <summary>Reset browser password</summary>
-          <p>This signs the user out and invalidates their music-client password. Their library and Last.fm link are kept.</p>
+          <p>This signs the user out and invalidates their music-client password. Their library and ListenBrainz link are kept.</p>
           <form method="post" action="/admin/users/{{ account.id }}/password">
             {{ csrf(user.csrf) }}
             <label>New browser password<input name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>

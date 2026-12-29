@@ -326,7 +326,7 @@ def test_profile_roles_and_browsing_post(catalog_service):
     assert user["streamRole"] is True
     assert user["downloadRole"] is True
     assert user["scrobblingEnabled"] is False
-    assert "lastfm_name" not in user
+    assert "listenbrainz_name" not in user
     assert (
         body(get(catalog_service, "getUser", username="alice"))["error"][
             "code"
@@ -428,7 +428,7 @@ def test_migration_from_v1_preserves_accounts(tmp_path):
     migrated = make_accounts(tmp_path)
     assert migrated.user("admin")["admin"] == 1
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
         assert (
             connection.execute("SELECT count(*) FROM catalog").fetchone()[0]
             == 0

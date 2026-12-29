@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "lastbridge"
 version = "0.1.0"
-description = "Last.fm discovery through an OpenSubsonic-compatible music server"
+description = "ListenBrainz discovery through an OpenSubsonic-compatible music server"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [

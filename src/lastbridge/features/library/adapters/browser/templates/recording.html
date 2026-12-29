@@ -3,7 +3,7 @@
 {% block head %}<script src="/assets/recording-review.js" defer></script>{% endblock %}
 {% block content %}
   <div class="dashboard">
-    {% if review.kind == 'love' %}<p>Skipped tracks stay loved on Last.fm. Restore them here whenever you want to choose a recording.</p>
+    {% if review.kind == 'love' %}<p>Skipped tracks stay loved on ListenBrainz. Restore them here whenever you want to choose a recording.</p>
     {% else %}<p>Your recording choice applies to your library, playlists and downloads. Other users keep their recordings.</p>{% endif %}
     {{ recording_review(review, user) }}
     <a href="{{ '/listenbrainz/sync' if review.kind == 'love' else '/library' }}">Back</a>

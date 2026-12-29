@@ -107,9 +107,6 @@ from lastbridge.features.playback.application.ports import (
 from lastbridge.features.playback.application.queue import PlayQueue
 from lastbridge.features.playback.application.service import AudioCache
 from lastbridge.features.playback.domain.models import MediaDescriptor
-from lastbridge.features.playlists.adapters.lastfm.imports import (
-    LastfmPlaylistProvider,
-)
 from lastbridge.features.playlists.adapters.sqlite.imports import (
     ImportRepository,
 )
@@ -136,7 +133,6 @@ from lastbridge.features.radio.application.stations import Stations
 from lastbridge.platform.credentials import Credentials
 from lastbridge.platform.database import Database
 from lastbridge.platform.migrations import migrate
-from lastbridge.providers.lastfm.client import Lastfm
 from lastbridge.providers.listenbrainz.client import ListenBrainz
 from lastbridge.providers.listenbrainz.limiter import Limiter
 from lastbridge.providers.metabrainz.oauth import MetaBrainz
@@ -163,7 +159,6 @@ class Services:
     audio: AudioCache
     play_queue: PlayQueue
     http_client: httpx.AsyncClient
-    lastfm: Lastfm
     metabrainz: MetaBrainz
     listen_auth: ListenTokens
     lyrics: Lyrics
@@ -243,10 +238,6 @@ async def bootstrap(
                         config.audio_free_reserve_bytes,
                     )
                 )
-            )
-            lastfm = Lastfm(
-                config.lastfm_api_key.get_secret_value(),
-                config.lastfm_api_secret.get_secret_value(),
             )
         except Exception:
             raise RuntimeError(
@@ -441,9 +432,6 @@ async def bootstrap(
             PlaylistProvider(catalog.provider.fetch, catalog.song),
             catalog,
             library,
-            LastfmPlaylistProvider(
-                client, catalog.provider.fetch, catalog.song
-            ),
         )
         resources.push_async_callback(imports.close)
         playlists = Playlists(
@@ -469,7 +457,6 @@ async def bootstrap(
             audio=audio,
             play_queue=play_queue,
             http_client=client,
-            lastfm=lastfm,
             metabrainz=metabrainz,
             listen_auth=listen_auth,
             lyrics=lyrics,

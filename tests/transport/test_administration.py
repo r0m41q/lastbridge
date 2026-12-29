@@ -22,7 +22,7 @@ def test_dashboard_requires_administrator(service, name, status):
         assert 'href="/admin"' not in client.get("/").text
 
 
-def test_admin_can_view_dashboard_before_lastfm_link(service):
+def test_admin_can_view_dashboard_before_linking(service):
     client, app, _ = service
     login(client)
     response = client.get("/admin")
@@ -43,7 +43,7 @@ def test_admin_can_view_dashboard_before_lastfm_link(service):
         "Audio providers and limits"
     )
     account = app.state.services.accounts.user("admin")
-    for field in ("password_hash", "lastfm_secret", "client_secret"):
+    for field in ("password_hash", "listenbrainz_tokens", "client_secret"):
         value = account.get(field)
         if value:
             assert value not in response.text

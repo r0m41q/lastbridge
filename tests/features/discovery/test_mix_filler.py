@@ -528,7 +528,7 @@ def test_repository_keeps_progress_only_for_the_current_link(sync_service):
     assert json.loads(row["snapshot"]) == {"daily-jams": ["s"]}
     with database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET link_status='linked',lastfm_name='other-fm',"
+            "UPDATE users SET link_status='linked',"
             "listenbrainz_name='other-lb' WHERE id=?",
             (user_id,),
         )

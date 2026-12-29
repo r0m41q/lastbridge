@@ -7,6 +7,7 @@ from lastbridge.platform.migrations.audio import (
 from lastbridge.platform.migrations.audio import (
     SCHEMA as AUDIO_SCHEMA,
 )
+from lastbridge.platform.migrations.clean_break import clean_break
 from lastbridge.platform.migrations.discovery import SCHEMA as MIX_SCHEMA
 from lastbridge.platform.migrations.enrichment import (
     SCHEMA as ENRICHMENT_SCHEMA,
@@ -35,7 +36,6 @@ SCHEMA = (
         id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0,
         client_secret TEXT, client_lookup TEXT UNIQUE,
-        lastfm_name TEXT, lastfm_secret TEXT,
         link_status TEXT NOT NULL DEFAULT 'unlinked'
             CHECK(link_status IN ('unlinked','linked','relink'))
     )""",
@@ -60,7 +60,7 @@ SCHEMA = (
 def migrate(database, credentials):
     with database.transaction() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 27:
+        if version > 28:
             raise RuntimeError("Database is newer than this application")
         if version == 0:
             for statement in SCHEMA:
@@ -362,7 +362,7 @@ def migrate(database, credentials):
                 for row in connection.execute("PRAGMA table_info(link_flows)")
             }
             if "verifier" not in columns:
-                # Unfinished Last.fm flows have no PKCE verifier.
+                # Unfinished flows of the old link have no PKCE verifier.
                 connection.execute("DELETE FROM link_flows")
                 connection.execute(
                     "ALTER TABLE link_flows ADD COLUMN verifier TEXT"
@@ -391,6 +391,9 @@ def migrate(database, credentials):
             for statement in ARTIST_SCHEMA:
                 connection.execute(statement)
             connection.execute("PRAGMA user_version=27")
+        if version < 28:
+            clean_break(connection)
+            connection.execute("PRAGMA user_version=28")
         check = connection.execute(
             "SELECT value FROM credential_check"
         ).fetchone()[0]

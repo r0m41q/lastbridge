@@ -40,10 +40,6 @@ def mix_service(sync_service, monkeypatch, fake_listenbrainz):
     service = sync_service
     mixes = service[1].state.services.mixes
     mixes.filler.lookup_interval = 0
-    with service[1].state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE users SET lastfm_name=NULL,lastfm_secret=NULL"
-        )
     for name in ("admin", "alice"):
         mixes.linked(uid(service, name))
     original = service[2].fetch

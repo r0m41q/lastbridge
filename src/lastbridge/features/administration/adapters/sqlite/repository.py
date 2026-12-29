@@ -22,7 +22,7 @@ class DashboardRepository:
             users = [
                 dict(r)
                 for r in connection.execute(
-                    "SELECT id,username,admin,link_status,lastfm_name "
+                    "SELECT id,username,admin,link_status,listenbrainz_name "
                     "FROM users "
                     "ORDER BY username"
                 )

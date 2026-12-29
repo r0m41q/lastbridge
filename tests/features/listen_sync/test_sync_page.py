@@ -233,7 +233,7 @@ def test_listens_link_encodes_the_name_and_opens_at_the_play():
         ("linked", True),
         ("relink", False),
         ("unconfigured", False),
-        # Linked to Last.fm only, as before the upgrade's clean break.
+        # Marked linked, but with no stored tokens.
         ("no-tokens", False),
     ],
 )

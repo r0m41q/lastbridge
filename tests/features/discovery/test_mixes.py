@@ -352,7 +352,7 @@ def test_browser_page_shows_the_mixes_and_refreshes_with_csrf(mix_service):
         r'mix-art ([a-z-]+)".*?<strong>(.*?)</strong>', view.text, re.S
     )
     assert cards == list(zip(KINDS, NAMES, strict=True))
-    assert "Last.fm" not in view.text and "alice-lb" not in view.text
+    assert "alice-lb" not in view.text
     assert (
         client.post("/mixes/refresh", data={"csrf": "bad"}).status_code == 403
     )
@@ -406,7 +406,7 @@ def test_v4_upgrade_preserves_sync_and_saved_state(mix_service):
         == "admin"
     )
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
         assert (
             connection.execute("SELECT count(*) FROM mixes").fetchone()[0] == 0
         )

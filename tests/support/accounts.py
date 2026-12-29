@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lastbridge.config import Settings
-from lastbridge.providers.lastfm.client import Lastfm
 from support.application import make_app as create_app
 from support.build_accounts import make_accounts
 
@@ -66,22 +65,15 @@ def finish_link(client, state, code=CODE):
 
 
 @pytest.fixture
-def service(tmp_path, monkeypatch, fake_metabrainz):
+def service(tmp_path, fake_metabrainz):
     store = make_accounts(tmp_path / "data")
     store.create_user("admin", PASSWORD, bootstrap=True)
     store.create_user("alice", PASSWORD)
-
-    async def loved(self, client, name, page):
-        return [], 0
-
-    monkeypatch.setattr(Lastfm, "loved", loved)
     app = create_app(
         Settings(
             _env_file=None,
             data_dir=tmp_path / "data",
             public_url="http://testserver",
-            lastfm_api_key="1" * 32,
-            lastfm_api_secret="2" * 32,
         ),
         metabrainz=fake_metabrainz,
     )

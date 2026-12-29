@@ -136,8 +136,6 @@ def test_account_page_offers_the_listenbrainz_link(
     ) in tags
     assert f'<button type="submit">{label}</button>' in response.text
     assert text in response.text
-    panel = response.text.split('id="listenbrainz-connection"')[1]
-    assert "Last.fm" not in panel.split("</section>")[0]
     assert ("Generate client password" in response.text) == (
         status == "linked"
     )
