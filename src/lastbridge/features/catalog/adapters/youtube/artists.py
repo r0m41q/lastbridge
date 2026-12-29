@@ -1,6 +1,30 @@
 RELEASE_LIMIT = 1000
 
 
+def artist_extras(row):
+    """What artist info and top songs need from an artist page."""
+    related, songs = row.get("related"), row.get("songs")
+    artists = related.get("results") if isinstance(related, dict) else None
+    source = songs.get("browseId") if isinstance(songs, dict) else None
+    description = row.get("description")
+    return {
+        "description": description if isinstance(description, str) else None,
+        "related": [
+            {
+                "id": artist["browseId"],
+                "name": artist["title"],
+                "thumbnails": artist.get("thumbnails"),
+            }
+            for artist in (artists if isinstance(artists, list) else [])
+            if isinstance(artist, dict)
+            and isinstance(artist.get("browseId"), str)
+            and isinstance(artist.get("title"), str)
+        ],
+        # The full "Top songs" playlist; `songs` itself is a short preview.
+        "topSongsBrowseId": source if isinstance(source, str) else None,
+    }
+
+
 def artist_releases(music, source):
     row = music.get_artist(source)
     if not isinstance(row, dict) or not row.get("name"):

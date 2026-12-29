@@ -428,7 +428,7 @@ def test_migration_from_v1_preserves_accounts(tmp_path):
     migrated = make_accounts(tmp_path)
     assert migrated.user("admin")["admin"] == 1
     with migrated.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
         assert (
             connection.execute("SELECT count(*) FROM catalog").fetchone()[0]
             == 0
@@ -639,9 +639,9 @@ def record_started(monkeypatch, provider):
     return started
 
 
-def browse(provider, operation, source):
+def browse(provider, operation, source, **extra):
     return asyncio.create_task(
-        provider.fetch({"operation": operation, "source": source})
+        provider.fetch({"operation": operation, "source": source} | extra)
     )
 
 
@@ -666,7 +666,7 @@ def test_artist_lookup_does_not_wait_for_album_lookups(monkeypatch):
         await asyncio.sleep(0.05)
         assert started == ["a1", "a2"]
 
-        lookups.append(browse(provider, "artist", "r1"))
+        lookups.append(browse(provider, "artist", "r1", releases=True))
         assert await settle(lambda: started == ["a1", "a2", "r1"])
         await stop_all(provider, lookups, processes)
 
@@ -680,7 +680,10 @@ def test_artist_capacity_is_bounded_and_not_used_by_albums(monkeypatch):
     async def run():
         provider = MetadataProvider()
         started = record_started(monkeypatch, provider)
-        lookups = [browse(provider, "artist", s) for s in ("r1", "r2", "r3")]
+        lookups = [
+            browse(provider, "artist", s, releases=True)
+            for s in ("r1", "r2", "r3")
+        ]
         assert await settle(lambda: started == ["r1", "r2"])
         await asyncio.sleep(0.05)
         assert started == ["r1", "r2"]
@@ -690,6 +693,32 @@ def test_artist_capacity_is_bounded_and_not_used_by_albums(monkeypatch):
 
         lookups[0].cancel()
         assert await settle(lambda: started == ["r1", "r2", "a1", "r3"])
+        await stop_all(provider, lookups, processes)
+
+    asyncio.run(run())
+
+
+def test_top_songs_and_info_lookups_never_use_artist_capacity(monkeypatch):
+    processes = []
+    sleeping_worker(monkeypatch, processes)
+
+    async def run():
+        provider = MetadataProvider()
+        started = record_started(monkeypatch, provider)
+        lookups = [
+            browse(provider, "top_songs", "t1"),
+            browse(provider, "artist", "info"),
+            browse(provider, "top_songs", "t2"),
+        ]
+        assert await settle(lambda: started == ["t1", "info"])
+        await asyncio.sleep(0.05)
+        # The third waits for a general worker, not for a free artist one.
+        assert started == ["t1", "info"]
+        assert provider.artist_slots._value == 2
+        assert provider.playlist_slots._value == 1
+
+        lookups.append(browse(provider, "artist", "r1", releases=True))
+        assert await settle(lambda: started == ["t1", "info", "r1"])
         await stop_all(provider, lookups, processes)
 
     asyncio.run(run())
@@ -706,7 +735,9 @@ def test_artist_lookup_wait_counts_toward_deadline(monkeypatch):
         await provider.artist_slots.acquire()
         await provider.artist_slots.acquire()
         with pytest.raises(CatalogError, match="busy"):
-            await provider.fetch({"operation": "artist", "source": "r3"})
+            await provider.fetch(
+                {"operation": "artist", "source": "r3", "releases": True}
+            )
         provider.artist_slots.release()
         provider.artist_slots.release()
         assert provider.artist_slots._value == 2

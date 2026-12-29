@@ -7,7 +7,7 @@ from xml.etree.ElementTree import fromstring
 import pytest
 from support.artists import ArtistProvider, expire_artist
 from support.build_catalog import make_catalog
-from support.catalog import ALBUM, ARTIST, body, get, search
+from support.catalog import ALBUM, ART, ARTIST, SONG, VIDEO, body, get, search
 
 from lastbridge.features.catalog.adapters.youtube.artists import (
     RELEASE_LIMIT,
@@ -22,6 +22,20 @@ def test_artist_worker_follows_each_shelf_pointer_and_pagination(monkeypatch):
     page = {
         "name": "Artist",
         "channelId": "subscription_id",
+        "description": "About the artist.",
+        "songs": {"browseId": "VLlist", "results": [{"videoId": VIDEO}]},
+        "related": {
+            "results": [
+                {
+                    "title": "Related",
+                    "browseId": "UC_related",
+                    "subscribers": "1K",
+                    "thumbnails": [{"url": ART}],
+                },
+                {"title": "No page", "browseId": None},
+                None,
+            ]
+        },
         "albums": {
             "browseId": "UC_albums",
             "params": "albums-token",
@@ -58,9 +72,71 @@ def test_artist_worker_follows_each_shelf_pointer_and_pagination(monkeypatch):
     assert expanded["discography_complete"] is True
     assert len(expanded["albums"]["results"]) == 150
     assert "params" not in expanded["albums"]
-    # Top-song reads do not trigger discography enumeration.
-    assert execute({"operation": "artist", "source": ARTIST}) == page
+    # Info and top-song reads do not trigger discography enumeration.
+    extras = {
+        "description": "About the artist.",
+        "related": [
+            {
+                "id": "UC_related",
+                "name": "Related",
+                "thumbnails": [{"url": ART}],
+            }
+        ],
+        "topSongsBrowseId": "VLlist",
+    }
+    plain = execute({"operation": "artist", "source": ARTIST})
+    assert plain == page | extras
+    assert expanded | extras == expanded
+    assert plain["songs"]["results"] == [{"videoId": VIDEO}]
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {},
+        {"description": None, "related": None, "songs": {"browseId": None}},
+        {"description": 5, "related": [], "songs": []},
+        {"related": {"results": None}, "songs": {"browseId": 5}},
+    ],
+)
+def test_artist_worker_accepts_pages_without_extras(monkeypatch, page):
+    monkeypatch.setattr(
+        "ytmusicapi.YTMusic",
+        lambda: SimpleNamespace(
+            get_artist=lambda source: {"name": "Artist"} | page
+        ),
+    )
+    row = execute({"operation": "artist", "source": ARTIST})
+    assert row["description"] is None
+    assert row["related"] == []
+    assert row["topSongsBrowseId"] is None
+
+
+def test_top_songs_worker_reads_one_list_and_trims_its_tracks(monkeypatch):
+    calls = []
+    rows = [SONG | {"setVideoId": "x", "likeStatus": "LIKE"}, None]
+
+    def playlist(source, *, limit):
+        calls.append((source, limit))
+        return {"title": "Top songs", "tracks": rows + [SONG] * 148}
+
+    monkeypatch.setattr(
+        "ytmusicapi.YTMusic", lambda: SimpleNamespace(get_playlist=playlist)
+    )
+    result = execute({"operation": "top_songs", "source": "VLlist"})
+    assert calls == [("VLlist", 60)]
+    # Every row that arrived is kept; later filtering may drop some.
+    assert result == {"tracks": [SONG, None] + [SONG] * 148}
+
+
+def test_top_songs_worker_rejects_a_response_without_tracks(monkeypatch):
+    monkeypatch.setattr(
+        "ytmusicapi.YTMusic",
+        lambda: SimpleNamespace(get_playlist=lambda source, limit: {}),
+    )
+    with pytest.raises(ValueError):
+        execute({"operation": "top_songs", "source": "VLlist"})
 
 
 @pytest.mark.parametrize("failure", ["error", "malformed", "cap", "missing"])

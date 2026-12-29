@@ -24,7 +24,9 @@ from lastbridge.features.administration.application.service import (
     Administration,
 )
 from lastbridge.features.catalog.adapters.http.artwork import ArtworkLookup
-from lastbridge.features.catalog.adapters.lastfm import LastfmArtistMetadata
+from lastbridge.features.catalog.adapters.sqlite.extras import (
+    ArtistExtrasRepository,
+)
 from lastbridge.features.catalog.adapters.sqlite.repository import (
     CatalogRepository,
 )
@@ -287,7 +289,7 @@ async def bootstrap(
                 else MetadataProvider(),
                 MetadataDocuments(repository),
                 ArtworkLookup(repository),
-                LastfmArtistMetadata(lastfm, client),
+                ArtistExtrasRepository(database),
             )
             library = Library(
                 LibraryRepository(

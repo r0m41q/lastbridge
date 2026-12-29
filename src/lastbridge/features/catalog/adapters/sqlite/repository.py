@@ -63,6 +63,19 @@ class CatalogRepository:
             raise CatalogError(70, "Catalog item not found")
         return self.stored(row)
 
+    def documents(self, item_ids):
+        """Stored documents in the given order, without unknown IDs."""
+        with self.database.connection() as connection:
+            rows = {
+                row["id"]: self.stored(row)["document"]
+                for row in connection.execute(
+                    "SELECT * FROM catalog WHERE id IN "
+                    "(SELECT value FROM json_each(?))",
+                    (json.dumps(item_ids),),
+                )
+            }
+        return [rows[i] for i in item_ids if i in rows]
+
     def read_source(self, source, kind):
         with self.database.connection() as connection:
             row = connection.execute(

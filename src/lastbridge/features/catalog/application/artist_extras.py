@@ -1,161 +1,168 @@
-"""Public artist enrichment with bounded work and shared metadata caches."""
+"""Artist info and top songs from YouTube Music's artist page."""
 
 import asyncio
 import time
 from collections import OrderedDict
 from weakref import WeakValueDictionary
 
-from lastbridge.features.catalog.application.ports import ArtistMetadataPort
+from lastbridge.features.catalog.application.ports import (
+    ArtistExtrasStore,
+    CatalogStore,
+    DocumentMapping,
+    MetadataPort,
+)
 from lastbridge.features.catalog.domain.documents import artwork_url
 from lastbridge.shared.errors import CatalogError
-from lastbridge.shared.recordings import normalize_title
 
-RANKING_TIMEOUT = 25
-RESOLUTION_TIMEOUT = 18
+DAY = 86400
+INFO_REUSE = 7 * DAY
+TOPS_REUSE = DAY
+# How old a top-songs list may be while YouTube Music is unreachable.
+TOPS_OUTAGE = 7 * DAY
+# Seconds. A client may hold its whole artist page for these optional parts.
+INFO_TIMEOUT = 8
+TOPS_TIMEOUT = 25
+RETRY = 300
 
 
-def remember(cache, key, value, ttl, limit):
-    cache[key] = (time.monotonic() + ttl, value)
-    cache.move_to_end(key)
-    while len(cache) > limit:
-        cache.popitem(last=False)
+def stored(row, name, reuse):
+    """The stored part of a row if it is at most `reuse` seconds old."""
+    if not row or row[name] is None:
+        return None
+    age = time.time() - row[name + "_fetched"]
+    return row[name] if 0 <= age < reuse else None
 
 
 class ArtistExtras:
     def __init__(
         self,
-        provider,
-        documents,
-        metadata: ArtistMetadataPort | None,
+        provider: MetadataPort,
+        documents: DocumentMapping,
+        catalog: CatalogStore,
+        store: ArtistExtrasStore,
     ):
         self.provider = provider
         self.documents = documents
-        self.metadata = metadata
-        self.tops = OrderedDict()
-        self.infos = OrderedDict()
-        self.matches = OrderedDict()
-        self.retries = OrderedDict()
+        self.catalog = catalog
+        self.store = store
+        # Recent failures: when to try again, and songs to serve until then.
+        self.failures = OrderedDict()
         self.locks = WeakValueDictionary()
-        self.slots = asyncio.Semaphore(2)
 
-    async def resolve(self, artist, title):
-        key = (artist["source"], normalize_title(title))
-        cached = self.matches.get(key)
-        if cached and cached[0] > time.monotonic():
-            self.matches.move_to_end(key)
-            return cached[1]
-        async with self.slots:
-            rows = await self.provider.fetch(
-                {
-                    "operation": "search",
-                    "query": f"{artist['document']['name']} {title}",
-                    "kinds": ["songs"],
-                }
-            )
-            song = self.documents.ranked_song(artist, title, rows)
-        remember(self.matches, key, song, 86400 if song else 300, 1024)
-        return song
+    def lock(self, part, source):
+        return self.locks.setdefault((part, source), asyncio.Lock())
 
-    async def ranked(self, artist):
-        rows = await self.metadata.top_tracks(artist["document"]["name"])
-        titles, seen = [], set()
-        for _, title in rows[:50]:
-            key = normalize_title(title)
-            if key and key not in seen:
-                seen.add(key)
-                titles.append(title)
-        tasks = [asyncio.create_task(self.resolve(artist, t)) for t in titles]
-        if not tasks:
-            return [], False, False
-        try:
-            done, pending = await asyncio.wait(
-                tasks, timeout=RESOLUTION_TIMEOUT
+    def failed(self, part, source, songs=None):
+        self.failures[part, source] = (time.monotonic() + RETRY, songs)
+        self.failures.move_to_end((part, source))
+        while len(self.failures) > 256:
+            self.failures.popitem(last=False)
+
+    def failure(self, part, source):
+        failure = self.failures.get((part, source))
+        return failure if failure and failure[0] > time.monotonic() else None
+
+    def save_page(self, source, row):
+        """Keep the info on an artist page that was just looked up."""
+        info = self.documents.artist_info(row)
+        self.store.save_info(source, info, time.time())
+        return info
+
+    async def page(self, source, reload=False):
+        """Reusable stored info, or that of one artist lookup and its row."""
+        # Info and top songs asked for together share one lookup.
+        async with self.lock("page", source):
+            info = stored(self.store.read(source), "info", INFO_REUSE)
+            if info is not None and not reload:
+                return info, None
+            row = await self.provider.fetch(
+                {"operation": "artist", "source": source}
             )
-        finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            # Await cleanup so no workers outlive the request or shared client.
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-        songs, seen = [], set()
-        failed = bool(pending)
-        missing = False
-        for task, result in zip(tasks, results, strict=True):
-            if task not in done or isinstance(
-                result, (CatalogError, asyncio.CancelledError)
-            ):
-                failed = True
-            elif isinstance(result, BaseException):
-                raise result
-            elif result and result["id"] not in seen:
-                songs.append(result)
-                seen.add(result["id"])
-            elif result is None:
-                missing = True
-        if not songs and failed:
+            return self.save_page(source, row), row
+
+    async def find_songs(self, artist):
+        """The artist's top songs, and whether to keep them."""
+        tried = None
+        for reload in (False, True):
+            info, row = await self.page(artist["source"], reload)
+            listed = info["topSongs"]
+            if listed and listed != tried:
+                try:
+                    result = await self.provider.fetch(
+                        {"operation": "top_songs", "source": listed}
+                    )
+                    return self.documents.top_songs(
+                        artist, result.get("tracks")
+                    ), True
+                except CatalogError:
+                    # An outage or a list that is gone. The artist page
+                    # tells which, and holds the preview.
+                    tried = listed
+            if row is not None:
+                break
+        preview = row.get("songs")
+        songs = self.documents.top_songs(
+            artist,
+            (preview.get("results") if isinstance(preview, dict) else None)
+            or [],
+        )
+        if listed and not songs:
             raise CatalogError()
-        return songs, failed or missing, failed
+        return songs, not listed
 
     async def top_songs(self, artist, *, fetch=True):
         source = artist["source"]
-        cached = self.tops.get(source)
-        if cached and cached[0] > time.monotonic():
-            self.tops.move_to_end(source)
-            return cached[1]
+        ids = stored(self.store.read(source), "tops", TOPS_REUSE)
+        if ids is not None:
+            return self.catalog.documents(ids)
         if not fetch:
             return []
-        if not self.metadata or not self.metadata.configured:
-            return []
-        lock = self.locks.setdefault(("tops", source), asyncio.Lock())
-        async with lock:
-            cached = self.tops.get(source)
-            if cached and cached[0] > time.monotonic():
-                return cached[1]
-            retry = self.retries.get(source)
-            if retry and retry[0] > time.monotonic():
-                if cached and cached[0] > time.monotonic() - 86400:
-                    return cached[1]
+        async with self.lock("tops", source):
+            row = self.store.read(source)
+            ids = stored(row, "tops", TOPS_REUSE)
+            if ids is not None:
+                return self.catalog.documents(ids)
+            if not self.failure("tops", source):
+                try:
+                    async with asyncio.timeout(TOPS_TIMEOUT):
+                        songs, keep = await self.find_songs(artist)
+                    if keep:
+                        self.store.save_tops(
+                            source, [s["id"] for s in songs], time.time()
+                        )
+                        return songs
+                    self.failed("tops", source, songs)
+                except CatalogError, TimeoutError:
+                    self.failed("tops", source)
+            ids = stored(row, "tops", TOPS_OUTAGE)
+            if ids is not None:
+                return self.catalog.documents(ids)
+            _, songs = self.failures["tops", source]
+            if songs is None:
                 raise CatalogError()
-            try:
-                async with asyncio.timeout(RANKING_TIMEOUT):
-                    songs, partial, failed = await self.ranked(artist)
-                if failed and cached and cached[0] > time.monotonic() - 86400:
-                    remember(self.retries, source, None, 300, 128)
-                    return cached[1]
-                remember(self.tops, source, songs, 300 if partial else 900, 32)
-                self.retries.pop(source, None)
-                return songs
-            except CatalogError, TimeoutError:
-                remember(self.retries, source, None, 300, 128)
-                if cached and cached[0] > time.monotonic() - 86400:
-                    return cached[1]
-                raise CatalogError() from None
+            return songs
 
     async def info(self, artist, *, fetch=True):
         source = artist["source"]
-        lock = self.locks.setdefault(("info", source), asyncio.Lock())
-        async with lock:
-            cached = self.infos.get(source)
-            info = cached[1] if cached else {}
+        async with self.lock("info", source):
+            row = self.store.read(source)
+            info = (row and row["info"]) or {}
             if (
                 fetch
-                and self.metadata
-                and self.metadata.configured
-                and (not cached or cached[0] <= time.monotonic())
+                and stored(row, "info", INFO_REUSE) is None
+                and not self.failure("info", source)
             ):
                 try:
-                    async with asyncio.timeout(8):
-                        info = await self.metadata.info(
-                            artist["document"]["name"]
-                        )
-                    remember(self.infos, source, info, 86400, 128)
+                    async with asyncio.timeout(INFO_TIMEOUT):
+                        info, _ = await self.page(source)
                 except CatalogError, TimeoutError:
-                    # Artist info is optional. Keep a previous biography or
-                    # image-only result and suppress repeated outage requests.
-                    remember(self.infos, source, info, 300, 128)
-            result = {k: v for k, v in info.items() if k != "similar"}
-            if image := artwork_url(artist.get("image")):
-                result |= dict.fromkeys(
-                    ("smallImageUrl", "mediumImageUrl", "largeImageUrl"), image
-                )
-            return result, info.get("similar", [])
+                    # Artist info is optional: keep the last known one.
+                    self.failed("info", source)
+        result = {}
+        if info.get("biography"):
+            result["biography"] = info["biography"]
+        if image := artwork_url(artist.get("image")):
+            result |= dict.fromkeys(
+                ("smallImageUrl", "mediumImageUrl", "largeImageUrl"), image
+            )
+        return result, info.get("similar", [])

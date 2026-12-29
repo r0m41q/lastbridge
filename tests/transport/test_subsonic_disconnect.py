@@ -2,9 +2,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from support.artists import RankedMetadata
+from support.artists import TOP_LIST
 from support.asgi import SubsonicCall
-from support.catalog import ALBUM, ARTIST, CREDITS, SONG
+from support.catalog import ALBUM, ARTIST, CREDITS
 from support.search import GatedSearchProvider, settle
 
 
@@ -39,7 +39,7 @@ def disconnects(catalog_service, monkeypatch, scenario):
     async def run():
         provider = GatedSearchProvider()
         wrapper = StopsSlowly(provider)
-        # Top songs resolve their titles through the catalog's extras.
+        # Artist info and top songs look up through the catalog's extras.
         services.catalog.provider = wrapper
         services.catalog.extras.provider = wrapper
         calls = []
@@ -188,29 +188,47 @@ def test_star_finishes_after_its_client_disconnects(
     disconnects(catalog_service, monkeypatch, scenario)
 
 
-def test_disconnect_stops_unfinished_top_song_searches(
+def test_disconnect_stops_the_top_songs_lookup(catalog_service, monkeypatch):
+    async def scenario(case):
+        catalog = case.catalog
+        # A known artist page names the list, so only its lookup runs.
+        catalog.extras.save_page(ARTIST, {"topSongsBrowseId": TOP_LIST})
+        request = case.call("getTopSongs", id=case.artist)
+        assert await settle(lambda: case.provider.started == [TOP_LIST])
+        assert case.provider.calls == [
+            {"operation": "top_songs", "source": TOP_LIST}
+        ]
+        request.disconnect()
+        await request.finished()
+        # The lookup has stopped before the app returned its response.
+        assert case.stopped == [TOP_LIST]
+        assert case.provider.cancelled == [TOP_LIST]
+        assert case.provider.slots._value == 2
+        assert request.status == 499
+        assert case.touched == []
+        # A stopped request is not an outage, and nothing is stored.
+        assert not catalog.extras.failures
+        assert catalog.extras.store.read(ARTIST)["tops"] is None
+
+    disconnects(catalog_service, monkeypatch, scenario)
+
+
+def test_top_songs_continue_for_the_remaining_request(
     catalog_service, monkeypatch
 ):
     async def scenario(case):
-        case.catalog.extras.metadata = RankedMetadata()
-        first, second = f"Artist {SONG['title']}", "Artist Second"
-        request = case.call("getTopSongs", id=case.artist)
-        assert await settle(
-            lambda: set(case.provider.started) == {first, second}
-        )
-        case.provider.release(first)
-        assert await settle(lambda: case.provider.finished == [first])
-        request.disconnect()
-        await request.finished()
-        # The searches have stopped before the app returned its response.
-        assert case.stopped == [second]
-        assert case.provider.cancelled == [second]
-        assert case.provider.slots._value == 2
-        assert case.catalog.extras.slots._value == 2
-        assert request.status == 499
-        assert case.touched == []
-        # The title resolved before the disconnect stays cached.
-        assert len(case.catalog.extras.matches) == 1
+        leaving = case.call("getTopSongs", id=case.artist)
+        assert await settle(lambda: case.provider.started == [ARTIST])
+        staying = case.call("getTopSongs", id=case.artist)
+        await asyncio.sleep(0.05)
+        leaving.disconnect()
+        assert (await leaving.finished()).status == 499
+        case.provider.release(ARTIST)
+        reply = (await staying.finished()).subsonic()
+        assert reply["status"] == "ok"
+        assert case.provider.cancelled == [ARTIST]
+        assert case.provider.finished == [ARTIST]
+        assert case.touched == [case.user]
 
     disconnects(catalog_service, monkeypatch, scenario)
 
@@ -264,29 +282,19 @@ def test_shared_search_continues_for_the_remaining_request(
 @pytest.mark.parametrize("method", ["getArtistInfo", "getArtistInfo2"])
 def test_disconnect_stops_artist_info(catalog_service, monkeypatch, method):
     async def scenario(case):
-        gate, calls = asyncio.Event(), []
-
-        async def info(name):
-            calls.append(name)
-            try:
-                await gate.wait()
-            except asyncio.CancelledError:
-                calls.append("cancelled")
-                raise
-            return {"biography": "An artist.", "similar": []}
-
-        extras = case.catalog.extras
-        extras.metadata = SimpleNamespace(configured=True, info=info)
         request = case.call(method, id=case.artist)
-        try:
-            assert await settle(lambda: calls == ["Artist"])
-            request.disconnect()
-            assert (await request.finished()).status == 499
-            assert calls == ["Artist", "cancelled"]
-            assert case.touched == []
-            # A stopped request is not an outage: nothing is cached.
-            assert ARTIST not in extras.infos
-        finally:
-            gate.set()
+        assert await settle(lambda: case.provider.started == [ARTIST])
+        assert case.provider.calls == [
+            {"operation": "artist", "source": ARTIST}
+        ]
+        request.disconnect()
+        assert (await request.finished()).status == 499
+        assert case.stopped == case.provider.cancelled == [ARTIST]
+        assert case.provider.slots._value == 2
+        assert case.touched == []
+        # A stopped request is not an outage, and nothing is stored.
+        extras = case.catalog.extras
+        assert not extras.failures
+        assert extras.store.read(ARTIST) is None
 
     disconnects(catalog_service, monkeypatch, scenario)

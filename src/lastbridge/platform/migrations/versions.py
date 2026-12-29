@@ -1,5 +1,6 @@
 import json
 
+from lastbridge.platform.migrations.artists import SCHEMA as ARTIST_SCHEMA
 from lastbridge.platform.migrations.audio import (
     DEFAULTS as AUDIO_DEFAULTS,
 )
@@ -59,7 +60,7 @@ SCHEMA = (
 def migrate(database, credentials):
     with database.transaction() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 26:
+        if version > 27:
             raise RuntimeError("Database is newer than this application")
         if version == 0:
             for statement in SCHEMA:
@@ -386,6 +387,10 @@ def migrate(database, credentials):
                     "ALTER TABLE love_outbox ADD COLUMN album TEXT"
                 )
             connection.execute("PRAGMA user_version=26")
+        if version < 27:
+            for statement in ARTIST_SCHEMA:
+                connection.execute(statement)
+            connection.execute("PRAGMA user_version=27")
         check = connection.execute(
             "SELECT value FROM credential_check"
         ).fetchone()[0]

@@ -1,6 +1,9 @@
 """Explicit test composition using the production service and adapters."""
 
 from lastbridge.features.catalog.adapters.http.artwork import ArtworkLookup
+from lastbridge.features.catalog.adapters.sqlite.extras import (
+    ArtistExtrasRepository,
+)
 from lastbridge.features.catalog.adapters.sqlite.repository import (
     CatalogRepository,
 )
@@ -18,7 +21,7 @@ from lastbridge.features.catalog.application.service import (
 )
 
 
-def make_catalog(accounts, provider=None, artist_metadata=None):
+def make_catalog(accounts, provider=None):
     repository = CatalogRepository(
         accounts.repository.database, client_document
     )
@@ -27,5 +30,5 @@ def make_catalog(accounts, provider=None, artist_metadata=None):
         provider if provider is not None else MetadataProvider(),
         MetadataDocuments(repository),
         ArtworkLookup(repository),
-        artist_metadata,
+        ArtistExtrasRepository(repository.database),
     )

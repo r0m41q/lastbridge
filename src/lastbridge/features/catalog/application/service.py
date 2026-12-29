@@ -5,7 +5,7 @@ from weakref import WeakValueDictionary
 
 from lastbridge.features.catalog.application.artist_extras import ArtistExtras
 from lastbridge.features.catalog.application.ports import (
-    ArtistMetadataPort,
+    ArtistExtrasStore,
     CatalogStore,
     DocumentMapping,
     MetadataPort,
@@ -21,7 +21,7 @@ class Catalog:
         provider: MetadataPort,
         documents: DocumentMapping,
         artwork_lookup,
-        artist_metadata: ArtistMetadataPort | None = None,
+        artist_extras: ArtistExtrasStore,
     ):
         self.repository = repository
         self.provider = provider
@@ -32,7 +32,9 @@ class Catalog:
         self.search_lookups = {}
         # Per searcher: its current query and that query's waiting requests.
         self.searchers = {}
-        self.extras = ArtistExtras(provider, documents, artist_metadata)
+        self.extras = ArtistExtras(
+            provider, documents, repository, artist_extras
+        )
         # One provider lookup per (kind, id) at a time; waiters reuse it.
         self.detail_locks = WeakValueDictionary()
         self.artist_retries = OrderedDict()
@@ -91,20 +93,11 @@ class Catalog:
             artist = self.read(parent, "artist")
         return await self.extras.info(artist, fetch=fetch)
 
-    def similar_artists(self, names, count, include_not_present):
-        result, seen = [], set()
-        for name in names:
-            key = name.strip().casefold()
-            if key in seen or len(result) >= count:
-                continue
-            seen.add(key)
-            candidates = self.repository.artists_named(key)
-            if len(candidates) == 1:
-                doc = self.read(candidates[0]["id"], "artist")["document"]
-                result.append({k: v for k, v in doc.items() if k != "album"})
-            elif include_not_present:
-                result.append({"id": "-1", "name": name, "albumCount": 0})
-        return result
+    def similar_artists(self, item_ids, count):
+        return [
+            {k: v for k, v in document.items() if k != "album"}
+            for document in self.repository.documents(item_ids[:count])
+        ]
 
     async def search(
         self, user_id, query, kinds, depth=100, needed=None, searcher=None
@@ -314,6 +307,7 @@ class Catalog:
             )
             if not isinstance(row.get("name"), str) or not row["name"]:
                 raise CatalogError()
+            self.extras.save_page(stored["source"], row)
             albums, seen = [], set()
             complete = row.get("discography_complete") is True
             for group in ("albums", "singles"):

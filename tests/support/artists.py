@@ -1,9 +1,11 @@
+import asyncio
 import copy
+import time
 
 import pytest
 
 from lastbridge.shared.errors import CatalogError
-from support.catalog import ALBUM, ARTIST, SONG
+from support.catalog import ALBUM, ARTIST, CREDITS, SONG, THUMBNAILS
 
 
 class ArtistProvider:
@@ -51,67 +53,84 @@ def expire_artist(catalog, item_id):
         )
 
 
-class RankedMetadata:
-    configured = True
+TOP_LIST = "VLOLAK5uy_top_songs"
 
-    def __init__(self):
+
+def track(index, **changes):
+    """One official recording of the artist, as the worker returns it."""
+    return (
+        SONG
+        | {"videoId": f"track{index:06d}", "title": f"Song {index}"}
+        | changes
+    )
+
+
+class ArtistPageProvider:
+    """An artist page and its "Top songs" list; the rest goes to `other`."""
+
+    def __init__(self, other):
+        self.other = other
         self.calls = []
-        self.fail = False
-        self.tracks = [
-            ("Daft Punk & friends", SONG["title"]),
-            ("Daft Punk & friends", "Second"),
-        ]
-        self.biography = {"biography": "An artist.", "similar": []}
+        # Operations that fail now, as in an outage.
+        self.failing = set()
+        self.page = {
+            "name": CREDITS[0]["name"],
+            "thumbnails": THUMBNAILS,
+            "discography_complete": True,
+            "description": "A French duo.\n\nFrom Wikipedia.",
+            "related": [
+                {"id": "UC_one", "name": "One", "thumbnails": THUMBNAILS},
+                {"id": "UC_two", "name": "Two", "thumbnails": None},
+            ],
+            "topSongsBrowseId": TOP_LIST,
+            "songs": {
+                "browseId": TOP_LIST,
+                "results": [track(i) for i in range(5)],
+            },
+        }
+        self.lists = {TOP_LIST: [track(i) for i in range(150)]}
 
-    async def top_tracks(self, name):
-        self.calls.append(("tops", name))
-        if self.fail:
-            raise CatalogError()
-        return self.tracks
+    @property
+    def lookups(self):
+        return [call["operation"] for call in self.calls]
 
-    async def info(self, name):
-        self.calls.append(("info", name))
-        if self.fail:
+    async def fetch(self, payload):
+        operation = payload["operation"]
+        if operation not in ("artist", "top_songs"):
+            return await self.other.fetch(payload)
+        self.calls.append(payload)
+        # Like a worker, let simultaneous requests overlap.
+        await asyncio.sleep(0.01)
+        if operation in self.failing:
             raise CatalogError()
-        return self.biography
+        if operation == "artist":
+            return copy.deepcopy(self.page)
+        if payload["source"] not in self.lists:
+            raise CatalogError()
+        return {"tracks": copy.deepcopy(self.lists[payload["source"]])}
 
 
 @pytest.fixture
-def tops_service(catalog_service, monkeypatch):
-    service = catalog_service
-    catalog = service[1].state.services.catalog
-    original = catalog.provider.fetch
-    calls = []
-    catalog.extras.metadata = RankedMetadata()
+def artist_pages(catalog_service):
+    """The catalog service, its artist page provider and one artist's ID."""
+    catalog = catalog_service[1].state.services.catalog
+    provider = ArtistPageProvider(catalog.provider)
+    catalog.provider = catalog.extras.provider = provider
+    artist = catalog.artist(
+        {
+            "id": ARTIST,
+            "name": CREDITS[0]["name"],
+            "thumbnails": THUMBNAILS,
+        }
+    )
+    return catalog_service, provider, artist["id"]
 
-    async def fetch(payload):
-        if payload.get("kinds") != ["songs"]:
-            return await original(payload)
-        calls.append(payload)
-        return copy.deepcopy(
-            {
-                "songs": [
-                    SONG,
-                    SONG,
-                    SONG
-                    | {
-                        "videoId": "othertrack1",
-                        "title": "Second",
-                        "duration_seconds": None,
-                        "duration": "3:04",
-                    },
-                    SONG | {"videoId": "othertrack2", "isAvailable": False},
-                    SONG
-                    | {
-                        "videoId": "othertrack3",
-                        "videoType": "MUSIC_VIDEO_TYPE_OMV",
-                    },
-                    SONG | {"artists": [{"id": "UC_other", "name": "Other"}]},
-                    SONG | {"album": "broken"},
-                    SONG | {"videoId": {}},
-                ]
-            }
+
+def age_extras(catalog, part, seconds):
+    """Make the artist's stored `info` or `tops` that old."""
+    with catalog.repository.database.transaction() as connection:
+        changed = connection.execute(
+            f"UPDATE artist_extras SET {part}_fetched=? WHERE source=?",
+            (time.time() - seconds, ARTIST),
         )
-
-    monkeypatch.setattr(catalog.provider, "fetch", fetch)
-    return service, calls
+        assert changed.rowcount == 1

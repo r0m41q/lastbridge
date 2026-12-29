@@ -27,15 +27,13 @@ async def top_songs(request, method, values, user):
 async def artist_info(request, method, values, user):
     catalog = services(request).catalog
     count = min(integer(values, "count", 20), 50)
-    present = values.get("includeNotPresent", "false")
-    if present not in ("true", "false"):
+    # Every similar artist has a catalog entry, so both values mean the same.
+    if values.get("includeNotPresent", "false") not in ("true", "false"):
         raise CatalogError(10, "Invalid parameter: includeNotPresent")
-    info, names = await catalog.artist_info(
+    info, similar = await catalog.artist_info(
         required(values, "id"), fetch=request.method != "HEAD"
     )
-    info["similarArtist"] = catalog.similar_artists(
-        names, count, present == "true"
-    )
+    info["similarArtist"] = catalog.similar_artists(similar, count)
     return {
         "artistInfo2" if method.endswith("2") else "artistInfo": services(
             request

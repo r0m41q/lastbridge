@@ -5,6 +5,7 @@ import re
 import sys
 
 from lastbridge.features.catalog.adapters.youtube.artists import (
+    artist_extras,
     artist_releases,
 )
 from lastbridge.features.catalog.adapters.youtube.suggestions import search
@@ -79,6 +80,32 @@ def radio_tracks(music, source):
     return rows
 
 
+def playlist_tracks(result, limit):
+    if not isinstance(result.get("tracks"), list):
+        raise ValueError("Invalid playlist response")
+    return [
+        {
+            key: row[key]
+            for key in (
+                "videoId",
+                "title",
+                "artists",
+                "album",
+                "videoType",
+                "duration_seconds",
+                "duration",
+                "thumbnails",
+                "isAvailable",
+                "isExplicit",
+            )
+            if key in row
+        }
+        if isinstance(row, dict)
+        else None
+        for row in result["tracks"][:limit]
+    ]
+
+
 def execute(payload):
     from ytmusicapi import YTMusic
 
@@ -92,37 +119,23 @@ def execute(payload):
     if operation == "album":
         return music.get_album(payload["source"])
     if operation == "artist":
-        if payload.get("releases"):
-            return artist_releases(music, payload["source"])
-        return music.get_artist(payload["source"])
+        row = (
+            artist_releases(music, payload["source"])
+            if payload.get("releases")
+            else music.get_artist(payload["source"])
+        )
+        return row | artist_extras(row)
+    if operation == "top_songs":
+        # YouTube sends pages of about 100. Keep every row that arrived:
+        # user uploads and repeated titles are dropped later.
+        result = music.get_playlist(payload["source"], limit=60)
+        return {"tracks": playlist_tracks(result, 200)}
     if operation == "playlist":
         result = music.get_playlist(payload["source"], limit=1001)
-        if not isinstance(result.get("tracks"), list):
-            raise ValueError("Invalid playlist response")
         return {
             "title": result.get("title"),
             "trackCount": result.get("trackCount"),
-            "tracks": [
-                {
-                    key: row[key]
-                    for key in (
-                        "videoId",
-                        "title",
-                        "artists",
-                        "album",
-                        "videoType",
-                        "duration_seconds",
-                        "duration",
-                        "thumbnails",
-                        "isAvailable",
-                        "isExplicit",
-                    )
-                    if key in row
-                }
-                if isinstance(row, dict)
-                else None
-                for row in result.get("tracks", [])[:1001]
-            ],
+            "tracks": playlist_tracks(result, 1001),
         }
     if operation == "radio":
         tracks = radio_tracks(music, payload["source"])

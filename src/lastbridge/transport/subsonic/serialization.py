@@ -16,8 +16,6 @@ def xml_values(parent, values):
             and key
             in (
                 "biography",
-                "musicBrainzId",
-                "lastFmUrl",
                 "smallImageUrl",
                 "mediumImageUrl",
                 "largeImageUrl",

@@ -1,3 +1,4 @@
+import html
 import re
 
 from lastbridge.features.catalog.adapters.youtube.radio import RadioDocuments
@@ -132,15 +133,40 @@ class MetadataDocuments(RadioDocuments):
             complete=position is not None,
         )
 
-    def artist_songs(self, artist, row):
-        songs, seen = [], set()
-        group = row.get("songs") or {}
-        if not isinstance(group, dict):
-            raise CatalogError()
-        rows = group.get("results", [])
+    def artist_info(self, row):
+        """The parts of an artist page that artist info and top songs keep."""
+        info = {"similar": [], "topSongs": None}
+        text = row.get("description")
+        if isinstance(text, str) and text.strip():
+            # Clients may render biographies as HTML.
+            info["biography"] = html.escape(text.strip()[:8000])
+        source = row.get("topSongsBrowseId")
+        if isinstance(source, str) and SOURCE.fullmatch(source):
+            info["topSongs"] = source
+        related = row.get("related")
+        for artist in (related if isinstance(related, list) else [])[:50]:
+            if (
+                not isinstance(artist, dict)
+                or not isinstance(artist.get("id"), str)
+                or not SOURCE.fullmatch(artist["id"])
+                or not isinstance(artist.get("name"), str)
+                or not 0 < len(artist["name"].strip()) <= 256
+            ):
+                continue
+            item_id = self.artist(artist)["id"]
+            if item_id not in info["similar"]:
+                info["similar"].append(item_id)
+        return info
+
+    def top_songs(self, artist, rows):
+        """Up to 50 songs in the given order: playable official audio that
+        credits the artist, and only the first of a repeated title."""
         if not isinstance(rows, list):
             raise CatalogError()
-        for track in rows[:50]:
+        songs, seen = [], set()
+        for track in rows[:200]:
+            if len(songs) == 50:
+                break
             if not isinstance(track, dict):
                 continue
             album = track.get("album")
@@ -165,6 +191,9 @@ class MetadataDocuments(RadioDocuments):
                 not isinstance(a, dict) or not isinstance(a.get("name"), str)
                 for a in credits
             ):
+                continue
+            title = normalize_title(track["title"]) or track["title"]
+            if title in seen:
                 continue
             credits = [
                 a
@@ -191,38 +220,10 @@ class MetadataDocuments(RadioDocuments):
             song = self.song(
                 track | {"duration_seconds": duration, "artists": credits}
             )
-            if song and song["id"] not in seen:
+            if song:
                 songs.append(song)
-                seen.add(song["id"])
+                seen.add(title)
         return songs
-
-    def ranked_song(self, artist, title, rows):
-        candidates = [
-            row
-            for row in rows.get("songs", [])[:100]
-            if isinstance(row, dict)
-            and isinstance(row.get("title"), str)
-            and normalize_title(row["title"]) == normalize_title(title)
-        ]
-        # Equivalent album editions are valid. With no explicitness preference
-        # from Last.fm, prefer explicit, unknown, then clean; provider order
-        # breaks ties without removing live/remix/version qualifiers.
-        candidates.sort(
-            key=lambda r: (
-                0
-                if r.get("isExplicit") is True
-                else 2
-                if r.get("isExplicit") is False
-                else 1
-            )
-        )
-        for candidate in candidates:
-            songs = self.artist_songs(
-                artist, {"songs": {"results": [candidate]}}
-            )
-            if songs:
-                return songs[0]
-        return None
 
     def match_loved(self, rows, artist, title):
         candidates, originals = [], {}

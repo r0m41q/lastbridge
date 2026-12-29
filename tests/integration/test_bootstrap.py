@@ -8,11 +8,15 @@ from fastapi.testclient import TestClient
 from support.accounts import PASSWORD
 from support.audio import FakeAudio
 from support.build_accounts import make_accounts
-from support.catalog import FakeProvider
+from support.build_catalog import make_catalog
+from support.catalog import ARTIST, FakeProvider
 
 from lastbridge.app import create_app
 from lastbridge.bootstrap import Providers
 from lastbridge.config import Settings
+from lastbridge.features.catalog.adapters.sqlite.extras import (
+    ArtistExtrasRepository,
+)
 from lastbridge.providers.listenbrainz.client import ListenBrainz
 
 bootstrap_module = importlib.import_module("lastbridge.bootstrap")
@@ -26,7 +30,7 @@ def columns(connection, table):
 
 def assert_listenbrainz_schema(store):
     with store.repository.database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
         assert {"listenbrainz_name", "listenbrainz_tokens"} <= columns(
             connection, "users"
         )
@@ -43,13 +47,20 @@ def assert_listenbrainz_schema(store):
             "checked",
         } == columns(connection, "listen_recordings")
         assert {"sent_msid", "album"} <= columns(connection, "love_outbox")
+        assert {
+            "source",
+            "info",
+            "info_fetched",
+            "tops",
+            "tops_fetched",
+        } == columns(connection, "artist_extras")
         assert (
             connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         )
         assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
-def test_fresh_database_is_created_at_version_26(tmp_path):
+def test_fresh_database_is_created_at_version_27(tmp_path):
     assert_listenbrainz_schema(make_accounts(tmp_path))
 
 
@@ -107,6 +118,38 @@ def test_version_25_database_gains_listen_check_schema(tmp_path):
             "SELECT 1 FROM listen_recordings"
         ).fetchall()
     assert_listenbrainz_schema(make_accounts(tmp_path))
+
+
+def test_version_26_database_gains_artist_extras(tmp_path):
+    store = make_accounts(tmp_path)
+    store.create_user("admin", PASSWORD, bootstrap=True)
+    artist = make_catalog(store).artist({"id": ARTIST, "name": "Artist"})
+    with store.repository.database.transaction() as connection:
+        connection.execute("DROP TABLE artist_extras")
+        connection.execute("PRAGMA user_version=26")
+    migrated = make_accounts(tmp_path)
+    assert_listenbrainz_schema(migrated)
+    assert make_catalog(migrated).read(artist["id"])["document"] == artist
+    extras = ArtistExtrasRepository(migrated.repository.database)
+    assert extras.read(ARTIST) is None
+    extras.save_tops(ARTIST, ["song"], 5.5)
+    extras.save_info(ARTIST, {"biography": "Text"}, 7.5)
+    # Each part keeps the other one.
+    assert extras.read(ARTIST)["tops"] == ["song"]
+    extras.save_tops(ARTIST, [], 6.5)
+    saved = {
+        "source": ARTIST,
+        "info": {"biography": "Text"},
+        "info_fetched": 7.5,
+        "tops": [],
+        "tops_fetched": 6.5,
+    }
+    assert extras.read(ARTIST) == saved
+    # Starting again keeps what is stored.
+    again = make_accounts(tmp_path)
+    assert_listenbrainz_schema(again)
+    extras = ArtistExtrasRepository(again.repository.database)
+    assert extras.read(ARTIST) == saved
 
 
 def test_injected_providers_and_explicit_worker_control(tmp_path):
