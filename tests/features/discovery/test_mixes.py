@@ -20,8 +20,9 @@ from support.mixes import (
 )
 from support.sync import rows, run, uid
 
-from lastbridge.shared.listening import ListenError
-from lastbridge.shared.recordings import recording_key
+from lbbridge.shared.identity import ID_PREFIX
+from lbbridge.shared.listening import ListenError
+from lbbridge.shared.recordings import recording_key
 
 NAMES = [
     "Daily Jams",
@@ -64,7 +65,7 @@ def test_linked_user_has_eight_read_only_mixes(mix_service):
     assert [p["name"] for p in listed] == NAMES
     user_id = uid(service)
     for item, kind in zip(listed, KINDS, strict=True):
-        identity = uuid5(NAMESPACE_URL, f"lastbridge:mix:{user_id}:{kind}")
+        identity = uuid5(NAMESPACE_URL, f"{ID_PREFIX}mix:{user_id}:{kind}")
         assert item["id"] == "p" + identity.hex
         assert item["owner"] == "admin" and item["songCount"] == 0
         assert item["public"] is False and item["readonly"] is True

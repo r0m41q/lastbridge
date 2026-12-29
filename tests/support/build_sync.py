@@ -1,7 +1,7 @@
-from lastbridge.features.listen_sync.adapters.sqlite.repository import (
+from lbbridge.features.listen_sync.adapters.sqlite.repository import (
     SyncRepository,
 )
-from lastbridge.features.listen_sync.application.service import (
+from lbbridge.features.listen_sync.application.service import (
     ListenSync as ListenSyncService,
 )
 

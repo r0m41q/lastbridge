@@ -1,4 +1,4 @@
-# Lastbridge
+# lbbridge
 
 A self-hosted OpenSubsonic server that combines ListenBrainz recommendations and YouTube Music into your Subsonic client. Listen in your music app; manage accounts, imports, and server settings in the web UI.
 
@@ -22,15 +22,15 @@ cp .env.example .env
 
 Edit `.env`:
 
-- Set `LASTBRIDGE_PUBLIC_URL` to the URL you will use to open Lastbridge.
-- Register an application at [MetaBrainz](https://metabrainz.org/profile/applications) with the callback URL `<LASTBRIDGE_PUBLIC_URL>/listenbrainz/callback`. Add its client ID and secret as `LASTBRIDGE_METABRAINZ_CLIENT_ID` and `LASTBRIDGE_METABRAINZ_CLIENT_SECRET`.
-- For access from other devices, set `LASTBRIDGE_HOST=0.0.0.0`.
+- Set `LBBRIDGE_PUBLIC_URL` to the URL you will use to open lbbridge.
+- Register an application at [MetaBrainz](https://metabrainz.org/profile/applications) with the callback URL `<LBBRIDGE_PUBLIC_URL>/listenbrainz/callback`. Add its client ID and secret as `LBBRIDGE_METABRAINZ_CLIENT_ID` and `LBBRIDGE_METABRAINZ_CLIENT_SECRET`.
+- For access from other devices, set `LBBRIDGE_HOST=0.0.0.0`.
 
 Start the server and create your administrator account:
 
 ```sh
 docker compose up -d --build
-docker compose exec lastbridge /app/venv/bin/python -m lastbridge.manage bootstrap-admin admin
+docker compose exec lbbridge /app/venv/bin/python -m lbbridge.manage bootstrap-admin admin
 ```
 
 Open your configured URL, sign in, and link ListenBrainz. Music apps work only for linked accounts. Generate a **client password** on the account page, then connect your music app with the server URL, your username, and that password. Your browser password is separate.
@@ -38,23 +38,23 @@ Open your configured URL, sign in, and link ListenBrainz. Music apps work only f
 Enable server scrobbling in your music app to send listens to ListenBrainz.
 Administrators can add other users from **Administration**.
 
-## Using Lastbridge
+## Using lbbridge
 
 Like a song to save it and sync the like to ListenBrainz. Choose **Keep downloaded** on a playlist to save its audio on the server too. Normal playlists don't retain audio. Use **Choose recording** in Saved library to replace a wrong or unavailable track.
 
 Use **Playlists** in the web UI to import a public YouTube playlist by URL or ID. Imports stay private and update when you choose **Refresh now**. Review unmatched tracks before adding it. Administrators can share YouTube charts with everyone and set each chart's interval under **Administration → Shared YouTube charts → Refresh every (days)**. Manage import jobs and internet radio stations from **Administration**.
 
-Personal mixes fill gradually: the server looks up one song every 2 minutes for all users, so a new user's mixes can take most of a day to fill. Set `LASTBRIDGE_MIX_LOOKUP_SECONDS` (10 to 3600) to change the pace.
+Personal mixes fill gradually: the server looks up one song every 2 minutes for all users, so a new user's mixes can take most of a day to fill. Set `LBBRIDGE_MIX_LOOKUP_SECONDS` (10 to 3600) to change the pace.
 
 Audio providers, format, and cache limits are also in **Administration**. The first play of an uncached song may take a few seconds to start.
 
 ## Storage and Jellyfin
 
-Storage defaults to `./data`. To use separate disks, set `LASTBRIDGE_DATA_DIR_HOST` for the database and cache, and `LASTBRIDGE_SAVED_AUDIO_DIR_HOST` for saved music. Both directories must be writable by the container's user, UID `10001`.
+Storage defaults to `./data`. To use separate disks, set `LBBRIDGE_DATA_DIR_HOST` for the database and cache, and `LBBRIDGE_SAVED_AUDIO_DIR_HOST` for saved music. Both directories must be writable by the container's user, UID `10001`.
 
-Point Jellyfin at the saved music directory; Lastbridge writes audio tags, album covers, and lyrics there. Use **Saved file** in Saved library to repair tags and fill missing artwork or lyrics without downloading again. Optional scan notifications are configured in [.env.example](.env.example).
+Point Jellyfin at the saved music directory; lbbridge writes audio tags, album covers, and lyrics there. Use **Saved file** in Saved library to repair tags and fill missing artwork or lyrics without downloading again. Optional scan notifications are configured in [.env.example](.env.example).
 
-Before upgrading, stop Lastbridge and back up the data and saved music directories together, including `credentials.key`.
+Before upgrading, stop lbbridge and back up the data and saved music directories together, including `credentials.key`.
 
 ## Update
 
@@ -68,4 +68,10 @@ docker compose up -d --build --force-recreate
 
 Connect Last.fm in your [ListenBrainz](https://listenbrainz.org) settings first, to bring your listening history over. Back up as described above: the upgrade cannot be undone without it.
 
-Add the MetaBrainz settings from [Get started](#get-started) to `.env`, remove the two `LASTBRIDGE_LASTFM_` settings, and update. Every user must then link ListenBrainz on the account page before their music app works again. Saved songs, your own playlists and play history are kept. Last.fm playlist imports and the old mixes are removed.
+The app is now called lbbridge. In `.env`, rename every `LASTBRIDGE_` setting to `LBBRIDGE_`, delete the two `LASTBRIDGE_LASTFM_` settings, and add the MetaBrainz settings from [Get started](#get-started). Then update with `--remove-orphans`, which removes the container left under the old service name:
+
+```sh
+docker compose up -d --build --force-recreate --remove-orphans
+```
+
+Every user must then link ListenBrainz on the account page before their music app works again. Saved songs, your own playlists and play history are kept. Last.fm playlist imports and the old mixes are removed.

@@ -22,12 +22,12 @@ from support.accounts import (
 from support.build_accounts import make_accounts
 from support.metabrainz import CLIENT_ID
 
-from lastbridge.app import create_app
-from lastbridge.config import Settings
-from lastbridge.features.accounts.domain.security import digest
-from lastbridge.providers.metabrainz.oauth import challenge
-from lastbridge.shared.listening import ListenError
-from lastbridge.transport.browser.dependencies import COOKIE
+from lbbridge.app import create_app
+from lbbridge.config import Settings
+from lbbridge.features.accounts.domain.security import digest
+from lbbridge.providers.metabrainz.oauth import challenge
+from lbbridge.shared.listening import ListenError
+from lbbridge.transport.browser.dependencies import COOKIE
 
 
 def test_migration_restart_encryption_and_recovery(tmp_path):
@@ -442,7 +442,7 @@ def test_music_app_and_actions_require_a_listenbrainz_link(service):
         )
         assert response.json()["subsonic-response"]["error"] == {
             "code": 50,
-            "message": "Link ListenBrainz in your Lastbridge browser account",
+            "message": "Link ListenBrainz in your lbbridge browser account",
         }
     login(client, "alice")
     token = csrf(client.get("/"))
@@ -548,9 +548,11 @@ def test_security_headers_secure_cookies_and_no_configuration_leaks(tmp_path):
 def test_management_bootstrap_and_reset_use_hidden_prompts(
     tmp_path, monkeypatch
 ):
-    from lastbridge.manage import main
+    from lbbridge.manage import main
 
-    monkeypatch.setenv("LASTBRIDGE_DATA_DIR", str(tmp_path))
+    # main() reads .env from the working directory; never the developer's.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LBBRIDGE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr("sys.argv", ["manage", "bootstrap-admin", "admin"])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("getpass.getpass", lambda _: PASSWORD)
@@ -629,8 +631,8 @@ def test_environment_credentials_enable_linking_and_are_redacted(
     tmp_path, monkeypatch
 ):
     client_id, secret = "metabrainz-client", "metabrainz-secret-value"
-    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", client_id)
-    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
+    monkeypatch.setenv("LBBRIDGE_METABRAINZ_CLIENT_ID", client_id)
+    monkeypatch.setenv("LBBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
     settings = Settings(_env_file=None, data_dir=tmp_path)
     assert secret not in repr(settings)
     assert secret not in settings.model_dump_json()
@@ -663,12 +665,12 @@ def test_environment_credentials_enable_linking_and_are_redacted(
 
 
 def test_dotenv_credentials_are_loaded_locally(tmp_path, monkeypatch):
-    monkeypatch.delenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", raising=False)
-    monkeypatch.delenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", raising=False)
+    monkeypatch.delenv("LBBRIDGE_METABRAINZ_CLIENT_ID", raising=False)
+    monkeypatch.delenv("LBBRIDGE_METABRAINZ_CLIENT_SECRET", raising=False)
     dotenv = tmp_path / ".env"
     dotenv.write_text(
-        "LASTBRIDGE_METABRAINZ_CLIENT_ID=dotenv-client\n"
-        "LASTBRIDGE_METABRAINZ_CLIENT_SECRET=dotenv-secret\n"
+        "LBBRIDGE_METABRAINZ_CLIENT_ID=dotenv-client\n"
+        "LBBRIDGE_METABRAINZ_CLIENT_SECRET=dotenv-secret\n"
     )
     settings = Settings(_env_file=dotenv)
     assert settings.metabrainz_client_id == "dotenv-client"

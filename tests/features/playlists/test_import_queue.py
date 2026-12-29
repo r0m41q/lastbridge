@@ -13,11 +13,11 @@ from support.imports import (
 )
 from support.library import run
 
-from lastbridge.features.playlists.adapters.sqlite.imports import (
+from lbbridge.features.playlists.adapters.sqlite.imports import (
     ImportRepository,
 )
-from lastbridge.features.playlists.domain.imports import Snapshot
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playlists.domain.imports import Snapshot
+from lbbridge.shared.errors import CatalogError
 
 
 def test_large_preview_is_queued_deduplicated_ordered_and_metadata_only(
@@ -174,8 +174,7 @@ def test_lookup_deadline_releases_slots_and_preserves_checkpoint(
     lookup = ChartLookup(imports.catalog, block_from=10)
     imports.provider.match = lookup
     monkeypatch.setattr(
-        "lastbridge.features.playlists.adapters.youtube.imports."
-        "LOOKUP_TIMEOUT",
+        "lbbridge.features.playlists.adapters.youtube.imports.LOOKUP_TIMEOUT",
         0.02,
     )
     item_id = run(service, imports.preview, owner, URL)

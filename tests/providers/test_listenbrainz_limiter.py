@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from support.clock import FakeTime
 
-from lastbridge.providers.listenbrainz.limiter import Limiter
+from lbbridge.providers.listenbrainz.limiter import Limiter
 
 
 def limiter(time):

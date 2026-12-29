@@ -8,13 +8,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from lastbridge.features.administration.domain.audio import AudioSettings
-from lastbridge.features.playback.adapters.jumo.client import (
+from lbbridge.features.administration.domain.audio import AudioSettings
+from lbbridge.features.playback.adapters.jumo.client import (
     JumoClient,
     base64url,
 )
-from lastbridge.features.playback.adapters.jumo.container import decrypt_frame
-from lastbridge.features.playback.adapters.jumo.worker import choose_candidate
+from lbbridge.features.playback.adapters.jumo.container import decrypt_frame
+from lbbridge.features.playback.adapters.jumo.worker import choose_candidate
 
 
 def test_jumo_frame_cipher_is_reversible():

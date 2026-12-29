@@ -3,7 +3,7 @@ import copy
 import pytest
 from support.catalog import ALBUM, CREDITS, SONG
 
-from lastbridge.shared.errors import CatalogError, ProviderError
+from lbbridge.shared.errors import CatalogError, ProviderError
 
 ARTIST_NAME = CREDITS[0]["name"]
 

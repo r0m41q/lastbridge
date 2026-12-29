@@ -5,7 +5,7 @@ from support.catalog import SONG
 from support.imports import URL, browser, user
 from support.library import run
 
-from lastbridge.features.playlists.domain.imports import Snapshot
+from lbbridge.features.playlists.domain.imports import Snapshot
 
 JSON = {"Accept": "application/json"}
 

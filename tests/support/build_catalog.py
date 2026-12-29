@@ -1,22 +1,22 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.catalog.adapters.http.artwork import ArtworkLookup
-from lastbridge.features.catalog.adapters.sqlite.extras import (
+from lbbridge.features.catalog.adapters.http.artwork import ArtworkLookup
+from lbbridge.features.catalog.adapters.sqlite.extras import (
     ArtistExtrasRepository,
 )
-from lastbridge.features.catalog.adapters.sqlite.repository import (
+from lbbridge.features.catalog.adapters.sqlite.repository import (
     CatalogRepository,
 )
-from lastbridge.features.catalog.adapters.subsonic.documents import (
+from lbbridge.features.catalog.adapters.subsonic.documents import (
     client_document,
 )
-from lastbridge.features.catalog.adapters.youtube.documents import (
+from lbbridge.features.catalog.adapters.youtube.documents import (
     MetadataDocuments,
 )
-from lastbridge.features.catalog.adapters.youtube.provider import (
+from lbbridge.features.catalog.adapters.youtube.provider import (
     MetadataProvider,
 )
-from lastbridge.features.catalog.application.service import (
+from lbbridge.features.catalog.application.service import (
     Catalog as CatalogService,
 )
 

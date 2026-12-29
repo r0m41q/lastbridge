@@ -1,12 +1,12 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.library.adapters.sqlite.repository import (
+from lbbridge.features.library.adapters.sqlite.repository import (
     LibraryRepository,
 )
-from lastbridge.features.library.application.service import (
+from lbbridge.features.library.application.service import (
     Library as LibraryService,
 )
-from lastbridge.features.listen_sync.adapters.sqlite.loves import (
+from lbbridge.features.listen_sync.adapters.sqlite.loves import (
     LoveIntentWriter,
 )
 

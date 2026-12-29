@@ -7,7 +7,7 @@ from support.imports import browser
 from support.library import run, user_id
 from support.sync import loves
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 JSON = {"Accept": "application/json"}
 

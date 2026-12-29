@@ -12,12 +12,13 @@ from support.build_accounts import make_accounts
 from support.build_lyrics import make_lyrics
 from support.catalog import body, get, search
 
-import lastbridge.features.lyrics.application.service as lyrics_module
-from lastbridge.features.lyrics.adapters.lrclib.provider import (
+import lbbridge.features.lyrics.application.service as lyrics_module
+from lbbridge.features.lyrics.adapters.lrclib.provider import (
     MAXIMUM,
     retry_after,
 )
-from lastbridge.features.lyrics.domain.lyrics import structured, timed_lines
+from lbbridge.features.lyrics.domain.lyrics import structured, timed_lines
+from lbbridge.providers.agent import USER_AGENT
 
 # Synthetic text: fractional precision, repeated stamps and blank cues.
 LRC = (
@@ -107,7 +108,7 @@ def test_json_xml_post_cache_and_public_only_metadata(lyrics_service):
         "duration",
     }
     assert request.url.params["track_name"] == song["title"]
-    assert "Lastbridge/" in request.headers["user-agent"]
+    assert request.headers["user-agent"] == USER_AGENT
     assert "authorization" not in request.headers
     with service[1].state.services.database.connection() as connection:
         assert connection.execute("SELECT count(*) FROM lyrics").fetchone()[0]

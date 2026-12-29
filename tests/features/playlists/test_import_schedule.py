@@ -6,11 +6,11 @@ import pytest
 from support.imports import URL, accept, browser, due, user
 from support.library import run
 
-from lastbridge.features.playlists.adapters.sqlite.imports import (
+from lbbridge.features.playlists.adapters.sqlite.imports import (
     ImportRepository,
 )
-from lastbridge.features.playlists.domain.imports import DAY
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playlists.domain.imports import DAY
+from lbbridge.shared.errors import CatalogError
 
 
 def test_admin_sets_chart_interval_in_report(imported_service):

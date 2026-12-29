@@ -7,8 +7,8 @@ from support.catalog import SONG, body, get
 from support.imports import URL, accept, due, user
 from support.library import run
 
-from lastbridge.features.playlists.domain.imports import DAY, playlist_source
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playlists.domain.imports import DAY, playlist_source
+from lbbridge.shared.errors import CatalogError
 
 
 @pytest.mark.parametrize(
@@ -96,6 +96,10 @@ def test_shared_visibility_single_refresh_private_isolation_and_copy(
             if p["id"].startswith("y")
         }
         assert ids == expected
+        owners = {p["id"]: p["owner"] for p in lists["playlists"]["playlist"]}
+        assert owners[chart] == "lbbridge"
+        if private in expected:
+            assert owners[private] == "alice"
     before = body(get(service, "getPlaylist", id=chart))["playlist"]
     playlists = service[1].state.services.playlists
     copied = run(service, playlists.copy, alice, chart, "My copy")

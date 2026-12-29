@@ -5,7 +5,7 @@ from support.build_accounts import make_accounts
 from support.build_catalog import make_catalog
 from support.search import PagedSearchProvider
 
-from lastbridge.features.catalog.application import service as catalog_module
+from lbbridge.features.catalog.application import service as catalog_module
 
 
 def searcher(tmp_path, provider):

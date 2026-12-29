@@ -13,7 +13,7 @@ from support.build_playlists import make_playlists
 from support.catalog import body, get, search
 from support.library import complete_jobs, run, user_id
 
-from lastbridge.transport.browser.dependencies import COOKIE
+from lbbridge.transport.browser.dependencies import COOKIE
 
 
 def songs(service):
@@ -657,7 +657,7 @@ def test_seven_to_eight_upgrade_preserves_state(
 
 
 def test_playlist_limit_is_atomic(saved_service, monkeypatch):
-    import lastbridge.features.playlists.application.service as module
+    import lbbridge.features.playlists.application.service as module
 
     monkeypatch.setattr(module, "MAX_PLAYLISTS", 1)
     create(saved_service)

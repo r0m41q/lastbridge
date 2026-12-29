@@ -4,7 +4,7 @@ import httpx
 import pytest
 from support.catalog import ART, search
 
-from lastbridge.features.catalog.domain.documents import artwork_url, thumbnail
+from lbbridge.features.catalog.domain.documents import artwork_url, thumbnail
 
 
 @pytest.mark.parametrize(

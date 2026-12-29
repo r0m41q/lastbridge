@@ -18,12 +18,12 @@ from support.listen_check import (
 )
 from support.sync import uid
 
-from lastbridge.features.listen_sync.adapters.browser.views import (
+from lbbridge.features.listen_sync.adapters.browser.views import (
     listens_link,
     played_at,
 )
-from lastbridge.features.listen_sync.domain.checks import unidentified
-from lastbridge.shared.recordings import recording_key
+from lbbridge.features.listen_sync.domain.checks import unidentified
+from lbbridge.shared.recordings import recording_key
 
 ACTIONS = (
     "pause",

@@ -9,7 +9,7 @@ def test_schema_nine_upgrade_and_backup_restore_preserve_existing_state(
 
     from support.build_accounts import make_accounts
 
-    from lastbridge.features.playlists.adapters.sqlite.imports import (
+    from lbbridge.features.playlists.adapters.sqlite.imports import (
         ImportRepository,
     )
 
@@ -80,7 +80,7 @@ def test_schema_nine_upgrade_and_backup_restore_preserve_existing_state(
 def test_schema_23_chart_schedule_upgrade_and_restart(imported_service):
     from support.build_accounts import make_accounts
 
-    from lastbridge.features.playlists.adapters.sqlite.imports import (
+    from lbbridge.features.playlists.adapters.sqlite.imports import (
         ImportRepository,
     )
 

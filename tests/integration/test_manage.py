@@ -12,12 +12,12 @@ def test_management_cli_initializes_new_storage_and_resets_password(tmp_path):
 
     def command(action, password):
         result = subprocess.run(
-            [sys.executable, "-m", "lastbridge.manage", action, "admin"],
+            [sys.executable, "-m", "lbbridge.manage", action, "admin"],
             input=f"{password}\n{password}\n",
             text=True,
             capture_output=True,
             cwd=tmp_path,
-            env=os.environ | {"LASTBRIDGE_DATA_DIR": str(directory)},
+            env=os.environ | {"LBBRIDGE_DATA_DIR": str(directory)},
             timeout=10,
         )
         assert result.returncode == 0, result.stderr

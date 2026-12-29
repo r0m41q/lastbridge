@@ -1,10 +1,10 @@
 import pytest
 from support.build_accounts import make_accounts
 
-from lastbridge.features.administration.adapters.sqlite.repository import (
+from lbbridge.features.administration.adapters.sqlite.repository import (
     AudioSettingsRepository,
 )
-from lastbridge.features.administration.domain.audio import AudioSettings
+from lbbridge.features.administration.domain.audio import AudioSettings
 
 
 def test_audio_settings_defaults_are_persisted(tmp_path):

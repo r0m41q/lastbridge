@@ -19,9 +19,9 @@ from support.library import (
     user_id,
 )
 
-from lastbridge.features.catalog.domain.documents import identity
-from lastbridge.shared.errors import CatalogError
-from lastbridge.transport.browser.dependencies import COOKIE
+from lbbridge.features.catalog.domain.documents import identity
+from lbbridge.shared.errors import CatalogError
+from lbbridge.transport.browser.dependencies import COOKIE
 
 
 def test_song_heart_is_immediate_private_and_idempotent(saved_service):
@@ -604,7 +604,7 @@ def test_disk_full_preserves_favorite_existing_saved_audio_and_retry(
         await library.change(uid, [(other["id"], None)], True)
         real_usage = shutil.disk_usage
         monkeypatch.setattr(
-            "lastbridge.features.playback.adapters.filesystem.storage"
+            "lbbridge.features.playback.adapters.filesystem.storage"
             ".shutil.disk_usage",
             lambda path: SimpleNamespace(free=0),
         )
@@ -615,7 +615,7 @@ def test_disk_full_preserves_favorite_existing_saved_audio_and_retry(
         await audio.release(key)
         assert audio.provider.calls == [SOURCE]
         monkeypatch.setattr(
-            "lastbridge.features.playback.adapters.filesystem.storage"
+            "lbbridge.features.playback.adapters.filesystem.storage"
             ".shutil.disk_usage",
             real_usage,
         )

@@ -7,11 +7,11 @@ from support.catalog import SONG
 from support.imports import URL, browser, user
 from support.library import run
 
-from lastbridge.features.playlists.adapters.youtube.matching import (
+from lbbridge.features.playlists.adapters.youtube.matching import (
     PlaylistResolver,
 )
-from lastbridge.features.playlists.domain.imports import Snapshot
-from lastbridge.features.playlists.domain.matching import compare, identity
+from lbbridge.features.playlists.domain.imports import Snapshot
+from lbbridge.features.playlists.domain.matching import compare, identity
 
 CORPUS = json.loads(
     (Path(__file__).parents[1] / "support/playlist_matches.json").read_text()

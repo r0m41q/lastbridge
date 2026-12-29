@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from lastbridge.app import create_app
-from lastbridge.config import Settings
+from lbbridge.app import create_app
+from lbbridge.config import Settings
 
 
 def test_health_and_lifecycle(tmp_path: Path) -> None:
@@ -42,7 +42,7 @@ def test_storage_failure_prevents_readiness(tmp_path: Path) -> None:
     data_path.write_text("occupied")
     app = create_app(Settings(_env_file=None, data_dir=data_path))
     with pytest.raises(
-        RuntimeError, match="Cannot initialize writable Lastbridge storage"
+        RuntimeError, match="Cannot initialize writable lbbridge storage"
     ):
         with TestClient(app):
             pass
@@ -53,9 +53,9 @@ def test_environment_overrides_dotenv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dotenv = tmp_path / ".env"
-    dotenv.write_text("LASTBRIDGE_PORT=6000\nLASTBRIDGE_LOG_LEVEL=WARNING\n")
-    monkeypatch.setenv("LASTBRIDGE_PORT", "7000")
-    monkeypatch.delenv("LASTBRIDGE_LOG_LEVEL", raising=False)
+    dotenv.write_text("LBBRIDGE_PORT=6000\nLBBRIDGE_LOG_LEVEL=WARNING\n")
+    monkeypatch.setenv("LBBRIDGE_PORT", "7000")
+    monkeypatch.delenv("LBBRIDGE_LOG_LEVEL", raising=False)
     settings = Settings(_env_file=dotenv)
     assert settings.port == 7000
     assert settings.log_level == "WARNING"
@@ -132,8 +132,8 @@ def test_metabrainz_secret_is_redacted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     secret = "test-client-secret-value"
-    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_ID", "test-client-id")
-    monkeypatch.setenv("LASTBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
+    monkeypatch.setenv("LBBRIDGE_METABRAINZ_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("LBBRIDGE_METABRAINZ_CLIENT_SECRET", secret)
     settings = Settings(_env_file=None)
     assert settings.metabrainz_client_id == "test-client-id"
     assert settings.metabrainz_client_secret.get_secret_value() == secret
@@ -143,11 +143,9 @@ def test_metabrainz_secret_is_redacted(
 
 
 def test_invalid_config_does_not_log_input(tmp_path: Path) -> None:
-    environment = os.environ | {
-        "LASTBRIDGE_PORT": "credential-like-test-value"
-    }
+    environment = os.environ | {"LBBRIDGE_PORT": "credential-like-test-value"}
     result = subprocess.run(
-        [sys.executable, "-m", "lastbridge"],
+        [sys.executable, "-m", "lbbridge"],
         env=environment,
         cwd=tmp_path,
         capture_output=True,
@@ -162,7 +160,7 @@ def test_invalid_config_does_not_log_input(tmp_path: Path) -> None:
 def test_requests_do_not_log_credentials(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="lastbridge")
+    caplog.set_level(logging.DEBUG, logger="lbbridge")
     with TestClient(
         create_app(Settings(_env_file=None, data_dir=tmp_path))
     ) as client:
@@ -175,7 +173,7 @@ def test_requests_do_not_log_credentials(
     application_messages = "\n".join(
         record.getMessage()
         for record in caplog.records
-        if record.name.startswith("lastbridge")
+        if record.name.startswith("lbbridge")
     )
     for secret in ("test-password", "test-token", "test-bearer"):
         assert secret not in application_messages
@@ -187,11 +185,11 @@ def test_invalid_metabrainz_environment_does_not_log_credentials(
 ):
     secret = "private-client-secret"
     result = subprocess.run(
-        [sys.executable, "-m", "lastbridge"],
+        [sys.executable, "-m", "lbbridge"],
         env=os.environ
         | {
-            "LASTBRIDGE_METABRAINZ_CLIENT_ID": client_id,
-            "LASTBRIDGE_METABRAINZ_CLIENT_SECRET": secret,
+            "LBBRIDGE_METABRAINZ_CLIENT_ID": client_id,
+            "LBBRIDGE_METABRAINZ_CLIENT_SECRET": secret,
         },
         cwd=tmp_path,
         capture_output=True,

@@ -6,8 +6,8 @@ are written straight to the queue with their own play and receipt times.
 
 import pytest
 
-from lastbridge.features.listen_sync.domain.loves import WAITING
-from lastbridge.shared.recordings import recording_key
+from lbbridge.features.listen_sync.domain.loves import WAITING
+from lbbridge.shared.recordings import recording_key
 from support.catalog import SONG
 from support.clock import FakeTime
 from support.sync import rows, run, uid

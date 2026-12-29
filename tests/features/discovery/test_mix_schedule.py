@@ -5,8 +5,8 @@ from support.build_accounts import make_accounts
 from support.catalog import body, get, search
 from support.sync import rows, run, uid
 
-from lastbridge.config import Settings
-from lastbridge.shared.listening import ListenError
+from lbbridge.config import Settings
+from lbbridge.shared.listening import ListenError
 
 DAY = 86400
 
@@ -255,8 +255,8 @@ def test_invalid_refresh_settings_are_rejected(field, value):
 
 
 def test_refresh_settings_read_from_environment(monkeypatch):
-    monkeypatch.setenv("LASTBRIDGE_MIX_REFRESH_HOURS", "48")
-    monkeypatch.setenv("LASTBRIDGE_MIX_INACTIVE_DAYS", "14")
+    monkeypatch.setenv("LBBRIDGE_MIX_REFRESH_HOURS", "48")
+    monkeypatch.setenv("LBBRIDGE_MIX_INACTIVE_DAYS", "14")
     settings = Settings(_env_file=None)
     assert settings.mix_refresh_hours == 48
     assert settings.mix_inactive_days == 14

@@ -203,7 +203,7 @@ def test_slow_lookup_ends_at_the_time_limit(artist_pages, monkeypatch):
 
     service[1].state.services.catalog.extras.provider = Hanging()
     monkeypatch.setattr(
-        "lastbridge.features.catalog.application.artist_extras.INFO_TIMEOUT",
+        "lbbridge.features.catalog.application.artist_extras.INFO_TIMEOUT",
         0.05,
     )
     assert "biography" not in artist_info(service, id=artist)

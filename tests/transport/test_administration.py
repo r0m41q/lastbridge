@@ -6,7 +6,7 @@ from support.catalog import body, get, search
 from support.imports import accept, browser, user
 from support.library import run
 
-from lastbridge.features.playlists.domain.imports import DAY
+from lbbridge.features.playlists.domain.imports import DAY
 
 
 @pytest.mark.parametrize("name,status", [(None, 303), ("alice", 403)])
@@ -336,7 +336,7 @@ def test_low_disk_and_transfer_reservations_are_visible(service, monkeypatch):
     client, app, _ = service
     disk = namedtuple("usage", "total used free")
     monkeypatch.setattr(
-        "lastbridge.features.administration.adapters.filesystem.usage."
+        "lbbridge.features.administration.adapters.filesystem.usage."
         "shutil.disk_usage",
         lambda directory: disk(1000, 990, 10),
     )
@@ -453,7 +453,7 @@ def test_storage_failure_returns_fixed_message_without_paths(
         raise OSError("private path and secret")
 
     monkeypatch.setattr(
-        "lastbridge.features.administration.adapters.filesystem.usage."
+        "lbbridge.features.administration.adapters.filesystem.usage."
         "shutil.disk_usage",
         unavailable,
     )

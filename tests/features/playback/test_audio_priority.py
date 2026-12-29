@@ -3,8 +3,8 @@ import asyncio
 import pytest
 from support.audio import OTHER, SOURCE, THIRD, FakeAudio, cache_at
 
-from lastbridge.features.administration.domain.audio import AudioSettings
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.administration.domain.audio import AudioSettings
+from lbbridge.shared.errors import CatalogError
 
 
 class GatedAudio(FakeAudio):

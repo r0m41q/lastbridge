@@ -31,11 +31,11 @@ from support.sync import (
     uid,
 )
 
-from lastbridge.features.listen_sync.application.loves import RETRY
-from lastbridge.features.listen_sync.domain.loves import WAITING, feedback
-from lastbridge.providers.agent import USER_AGENT
-from lastbridge.shared.errors import StorageError
-from lastbridge.shared.listening import ListenError
+from lbbridge.features.listen_sync.application.loves import RETRY
+from lbbridge.features.listen_sync.domain.loves import WAITING, feedback
+from lbbridge.providers.agent import USER_AGENT
+from lbbridge.shared.errors import StorageError
+from lbbridge.shared.listening import ListenError
 
 ARTIST_MBID = "33333333-3333-4333-8333-333333333333"
 

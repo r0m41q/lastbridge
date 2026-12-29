@@ -9,13 +9,13 @@ from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
 from cryptography.hazmat.primitives.ciphers import Cipher, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 
-from lastbridge.features.playback.adapters.rhythmax import worker
-from lastbridge.features.playback.adapters.rhythmax.client import (
+from lbbridge.features.playback.adapters.rhythmax import worker
+from lbbridge.features.playback.adapters.rhythmax.client import (
     RhythmaxClient,
     RhythmaxError,
     media_url,
 )
-from lastbridge.features.playback.adapters.rhythmax.provider import (
+from lbbridge.features.playback.adapters.rhythmax.provider import (
     AudioProvider,
 )
 

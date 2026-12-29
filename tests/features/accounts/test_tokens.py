@@ -7,8 +7,9 @@ import logging
 import pytest
 from support.build_accounts import make_accounts
 
-from lastbridge.features.accounts.application.tokens import ListenTokens, seal
-from lastbridge.shared.listening import ListenError
+from lbbridge.features.accounts.application.tokens import ListenTokens, seal
+from lbbridge.shared.identity import DATABASE_FILE
+from lbbridge.shared.listening import ListenError
 
 NOW = 1_800_000_000
 HOUR = 3600
@@ -173,7 +174,7 @@ def test_restart_after_refresh_uses_newest_refresh_token(
     assert asyncio.run(tokens.bearer(user_id)) == "fake-access-3"
     assert refreshes(fake_metabrainz) == ["fake-refresh-1", "fake-refresh-2"]
     assert not fake_metabrainz.revoked
-    raw = (tmp_path / "data" / "lastbridge.sqlite3").read_bytes()
+    raw = (tmp_path / "data" / DATABASE_FILE).read_bytes()
     assert b"fake-access" not in raw and b"fake-refresh" not in raw
 
 

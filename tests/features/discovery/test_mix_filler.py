@@ -8,12 +8,12 @@ from support.mix_filler import START, song_id
 from support.mix_offer import JAMS, Offer, pairs
 from support.sync import uid
 
-from lastbridge.config import Settings
-from lastbridge.features.discovery.application.filler import KINDS, Filler
-from lastbridge.features.discovery.domain.models import TasteSample
-from lastbridge.features.discovery.domain.policy import COOLDOWN, DAY, key
-from lastbridge.shared.errors import CatalogError, ProviderError, StorageError
-from lastbridge.shared.listening import ListenError
+from lbbridge.config import Settings
+from lbbridge.features.discovery.application.filler import KINDS, Filler
+from lbbridge.features.discovery.domain.models import TasteSample
+from lbbridge.features.discovery.domain.policy import COOLDOWN, DAY, key
+from lbbridge.shared.errors import CatalogError, ProviderError, StorageError
+from lbbridge.shared.listening import ListenError
 
 USER = 1
 # ListenBrainz keeps the case of names; the mix target is casefolded.
@@ -555,5 +555,5 @@ def test_lookup_interval_setting():
 
 
 def test_lookup_interval_read_from_environment(monkeypatch):
-    monkeypatch.setenv("LASTBRIDGE_MIX_LOOKUP_SECONDS", "600")
+    monkeypatch.setenv("LBBRIDGE_MIX_LOOKUP_SECONDS", "600")
     assert Settings(_env_file=None).mix_lookup_seconds == 600

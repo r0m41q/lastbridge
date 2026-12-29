@@ -1,10 +1,10 @@
 from support.build_accounts import make_accounts
 from support.imports import accept, user
 
-from lastbridge.features.playlists.adapters.sqlite.imports import (
+from lbbridge.features.playlists.adapters.sqlite.imports import (
     ImportRepository,
 )
-from lastbridge.platform.migrations.import_queue import SCHEMA
+from lbbridge.platform.migrations.import_queue import SCHEMA
 
 
 def test_schema_seventeen_upgrade_preserves_snapshots_names_and_accounts(

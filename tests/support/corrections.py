@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-from lastbridge.features.accounts.application.tokens import seal
+from lbbridge.features.accounts.application.tokens import seal
 from support.catalog import SONG
 from support.imports import browser
 from support.library import user_id
@@ -86,7 +86,7 @@ def choose_recording(
 def import_love(
     service, artist="ListenBrainz artist", title="Missing song", song_id=None
 ):
-    from lastbridge.shared.recordings import recording_key
+    from lbbridge.shared.recordings import recording_key
 
     sync = service[1].state.services.sync
     account = service[1].state.services.accounts.user("admin")

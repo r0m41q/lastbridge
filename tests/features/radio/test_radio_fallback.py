@@ -11,12 +11,12 @@ from support.mix_offer import mbid
 from support.radio import request, selected, track
 from support.sync import rows, run, uid
 
-import lastbridge.features.radio.application.fallback as fallback_module
-import lastbridge.features.radio.application.service as radio_module
-from lastbridge.providers.listenbrainz.client import ListenBrainz
-from lastbridge.providers.listenbrainz.limiter import Limiter
-from lastbridge.shared.errors import CatalogError
-from lastbridge.shared.listening import ListenError
+import lbbridge.features.radio.application.fallback as fallback_module
+import lbbridge.features.radio.application.service as radio_module
+from lbbridge.providers.listenbrainz.client import ListenBrainz
+from lbbridge.providers.listenbrainz.limiter import Limiter
+from lbbridge.shared.errors import CatalogError
+from lbbridge.shared.listening import ListenError
 
 SEED_ARTIST, SEED_RECORDING = mbid(90_001), mbid(90_002)
 SEED_ARTISTS = (SEED_ARTIST, mbid(90_003))  # The main artist first.
@@ -517,7 +517,7 @@ def test_fallback_requests_go_before_queued_background_work(
 def test_http_503_gives_an_empty_queue(fallback_service, caplog):
     service, _ = fallback_service
     seed = search(service)["song"][0]
-    caplog.set_level(logging.DEBUG, logger="lastbridge")
+    caplog.set_level(logging.DEBUG, logger="lbbridge")
 
     async def scenario(radio, background):
         user = service[1].state.services.accounts.user("admin")

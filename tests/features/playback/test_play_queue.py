@@ -6,9 +6,9 @@ import pytest
 from support.build_accounts import make_accounts
 from support.catalog import body, get, search
 
-from lastbridge.features.playback.adapters.sqlite.queue import QueueRepository
-from lastbridge.features.playback.application.queue import PlayQueue
-from lastbridge.shared.errors import StorageError
+from lbbridge.features.playback.adapters.sqlite.queue import QueueRepository
+from lbbridge.features.playback.application.queue import PlayQueue
+from lbbridge.shared.errors import StorageError
 
 
 def songs(service):

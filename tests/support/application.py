@@ -1,5 +1,5 @@
-from lastbridge.app import create_app
-from lastbridge.bootstrap import Providers
+from lbbridge.app import create_app
+from lbbridge.bootstrap import Providers
 
 
 def make_app(settings, metabrainz=None, listenbrainz=None):

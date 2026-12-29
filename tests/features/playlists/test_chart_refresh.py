@@ -5,8 +5,8 @@ import pytest
 from support.imports import accept, due, user
 from support.library import run
 
-from lastbridge.features.playlists.domain.imports import DAY
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playlists.domain.imports import DAY
+from lbbridge.shared.errors import CatalogError
 
 
 def test_unchanged_refresh_skips_resolution_and_keeps_changed(

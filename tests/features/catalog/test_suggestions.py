@@ -5,11 +5,11 @@ import pytest
 from support.catalog import SONG, body, get
 from support.suggestions import SuggestionMusic, response, suggestion
 
-from lastbridge.features.catalog.adapters.youtube.suggestions import (
+from lbbridge.features.catalog.adapters.youtube.suggestions import (
     recommendations,
     search,
 )
-from lastbridge.features.catalog.adapters.youtube.worker import execute, main
+from lbbridge.features.catalog.adapters.youtube.worker import execute, main
 
 
 def test_worker_prioritizes_entities_and_deduplicates_ids(monkeypatch):

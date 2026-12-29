@@ -5,9 +5,10 @@ import pytest
 from support.artwork import PNG, make_saved_artwork, save_record
 from support.audio import OTHER, SOURCE
 
-from lastbridge.features.playback.adapters.filesystem.artwork import (
+from lbbridge.features.playback.adapters.filesystem.artwork import (
     COVER_NAMES,
 )
+from lbbridge.shared.identity import COVER_PREFIX
 
 
 def test_backfills_one_cover_per_album_without_touching_audio(tmp_path):
@@ -50,7 +51,7 @@ def test_backfills_one_cover_per_album_without_touching_audio(tmp_path):
                 original[record.relative_path]
             )
             assert repository.get(record.source, record.policy) == record
-        assert not list(cover.parent.glob(".lastbridge-cover-*"))
+        assert not list(cover.parent.glob(f"{COVER_PREFIX}*"))
         await service.close()
 
     asyncio.run(scenario())
@@ -191,7 +192,7 @@ def test_invalid_artwork_is_not_written(tmp_path, data, media_type):
     with pytest.raises(ValueError, match="Invalid artwork"):
         covers.write(record.relative_path, data, media_type)
     assert not list((covers.root / "Artist/Album").glob("cover.*"))
-    assert not list((covers.root / "Artist/Album").glob(".lastbridge-cover-*"))
+    assert not list((covers.root / "Artist/Album").glob(f"{COVER_PREFIX}*"))
 
 
 def test_cover_publication_never_overwrites_a_concurrent_manual_cover(
@@ -205,14 +206,14 @@ def test_cover_publication_never_overwrites_a_concurrent_manual_cover(
         raise FileExistsError
 
     monkeypatch.setattr(
-        "lastbridge.features.playback.adapters.filesystem.artwork.os.link",
+        "lbbridge.features.playback.adapters.filesystem.artwork.os.link",
         race,
     )
     assert not covers.write(record.relative_path, PNG, "image/png")
     assert (
         covers.root / "Artist/Album/cover.png"
     ).read_bytes() == b"manual cover"
-    assert not list((covers.root / "Artist/Album").glob(".lastbridge-cover-*"))
+    assert not list((covers.root / "Artist/Album").glob(f"{COVER_PREFIX}*"))
 
 
 def test_cover_path_cannot_escape_saved_root(tmp_path):
@@ -232,9 +233,9 @@ def test_production_bootstrap_populates_managed_album_art(tmp_path):
     import httpx
     from fastapi.testclient import TestClient
 
-    from lastbridge.app import create_app
-    from lastbridge.config import Settings
-    from lastbridge.features.playback.application.artwork import SavedArtwork
+    from lbbridge.app import create_app
+    from lbbridge.config import Settings
+    from lbbridge.features.playback.application.artwork import SavedArtwork
 
     app = create_app(
         Settings(_env_file=None, data_dir=tmp_path / "data"),

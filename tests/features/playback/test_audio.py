@@ -17,18 +17,18 @@ from support.audio import (
 )
 from support.catalog import body, get, search
 
-from lastbridge.features.administration.domain.audio import AudioSettings
-from lastbridge.features.playback.adapters.provider import (
+from lbbridge.features.administration.domain.audio import AudioSettings
+from lbbridge.features.playback.adapters.provider import (
     AudioProvider as AudioProviderRouter,
 )
-from lastbridge.features.playback.adapters.youtube.provider import (
+from lbbridge.features.playback.adapters.youtube.provider import (
     AudioProvider,
 )
-from lastbridge.features.playback.adapters.youtube.worker import (
+from lbbridge.features.playback.adapters.youtube.worker import (
     choose_format,
     download,
 )
-from lastbridge.shared.errors import CatalogError, ProviderError
+from lbbridge.shared.errors import CatalogError, ProviderError
 
 
 def test_authenticated_stream_download_ranges_and_head(catalog_service):
@@ -349,7 +349,7 @@ def test_size_disk_and_shutdown_failures_leave_no_committed_file(
             and list(cache.storage.incoming.iterdir()) == []
         )
         monkeypatch.setattr(
-            "lastbridge.features.playback.adapters.filesystem.storage"
+            "lbbridge.features.playback.adapters.filesystem.storage"
             ".shutil.disk_usage",
             lambda _: SimpleNamespace(free=0),
         )
@@ -596,7 +596,7 @@ def test_worker_full_track_download_and_validation(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(
-        "lastbridge.features.playback.adapters.youtube.worker.subprocess.run",
+        "lbbridge.features.playback.adapters.youtube.worker.subprocess.run",
         probe,
     )
     payload = {

@@ -1,12 +1,12 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.discovery.adapters.sqlite.repository import (
+from lbbridge.features.discovery.adapters.sqlite.repository import (
     MixRepository,
 )
-from lastbridge.features.discovery.application.service import (
+from lbbridge.features.discovery.application.service import (
     Mixes as MixesService,
 )
-from lastbridge.features.discovery.domain.policy import DAY
+from lbbridge.features.discovery.domain.policy import DAY
 
 
 def make_mixes(

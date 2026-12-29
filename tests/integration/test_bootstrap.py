@@ -11,15 +11,15 @@ from support.build_accounts import make_accounts
 from support.build_catalog import make_catalog
 from support.catalog import ARTIST, FakeProvider
 
-from lastbridge.app import create_app
-from lastbridge.bootstrap import Providers
-from lastbridge.config import Settings
-from lastbridge.features.catalog.adapters.sqlite.extras import (
+from lbbridge.app import create_app
+from lbbridge.bootstrap import Providers
+from lbbridge.config import Settings
+from lbbridge.features.catalog.adapters.sqlite.extras import (
     ArtistExtrasRepository,
 )
-from lastbridge.providers.listenbrainz.client import ListenBrainz
+from lbbridge.providers.listenbrainz.client import ListenBrainz
 
-bootstrap_module = importlib.import_module("lastbridge.bootstrap")
+bootstrap_module = importlib.import_module("lbbridge.bootstrap")
 
 
 def columns(connection, table):

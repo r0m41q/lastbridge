@@ -9,12 +9,12 @@ from support.artists import ArtistProvider, expire_artist
 from support.build_catalog import make_catalog
 from support.catalog import ALBUM, ART, ARTIST, SONG, VIDEO, body, get, search
 
-from lastbridge.features.catalog.adapters.youtube.artists import (
+from lbbridge.features.catalog.adapters.youtube.artists import (
     RELEASE_LIMIT,
     artist_releases,
 )
-from lastbridge.features.catalog.adapters.youtube.worker import execute
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.catalog.adapters.youtube.worker import execute
+from lbbridge.shared.errors import CatalogError
 
 
 def test_artist_worker_follows_each_shelf_pointer_and_pagination(monkeypatch):

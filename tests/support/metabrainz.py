@@ -8,8 +8,8 @@ import copy
 
 import pytest
 
-from lastbridge.providers.metabrainz.oauth import MetaBrainz
-from lastbridge.shared.listening import ListenError
+from lbbridge.providers.metabrainz.oauth import MetaBrainz
+from lbbridge.shared.listening import ListenError
 
 CLIENT_ID = "test-client-id"
 CLIENT_SECRET = "test-client-secret-value"

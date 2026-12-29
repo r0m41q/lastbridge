@@ -17,17 +17,17 @@ def test_cli_startup_requests_and_shutdown(tmp_path: Path) -> None:
         port = reservation.getsockname()[1]
 
     environment = os.environ | {
-        "LASTBRIDGE_HOST": "127.0.0.1",
-        "LASTBRIDGE_PORT": str(port),
-        "LASTBRIDGE_DATA_DIR": str(tmp_path / "data"),
-        "LASTBRIDGE_LOG_LEVEL": "DEBUG",
+        "LBBRIDGE_HOST": "127.0.0.1",
+        "LBBRIDGE_PORT": str(port),
+        "LBBRIDGE_DATA_DIR": str(tmp_path / "data"),
+        "LBBRIDGE_LOG_LEVEL": "DEBUG",
     }
     base_url = f"http://127.0.0.1:{port}"
     opener = build_opener(ProxyHandler({}))
     log_path = tmp_path / "server.log"
     with log_path.open("w") as output:
         process = subprocess.Popen(
-            [sys.executable, "-m", "lastbridge"],
+            [sys.executable, "-m", "lbbridge"],
             cwd=tmp_path,
             env=environment,
             stdin=subprocess.DEVNULL,
@@ -67,7 +67,7 @@ def test_cli_startup_requests_and_shutdown(tmp_path: Path) -> None:
     # Uvicorn restores SIGTERM after completing lifespan shutdown.
     assert process.returncode in (0, -signal.SIGTERM)
     logs = log_path.read_text()
-    assert "Lastbridge ready" in logs
-    assert "Lastbridge stopped" in logs
+    assert "lbbridge ready" in logs
+    assert "lbbridge stopped" in logs
     for secret in ("cli-password", "cli-token", "cli-bearer"):
         assert secret not in logs

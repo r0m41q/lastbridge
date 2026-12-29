@@ -1,0 +1,266 @@
+{% extends 'base.html' %}
+{% from 'components/display.html' import heading %}
+{% from 'components/forms.html' import csrf, action %}
+{% macro size(value) -%}
+  {{ '%.2f'|format(value / 1048576) }} MB
+{%- endmacro %}
+{% macro mb(value) -%}{{ '%.2f'|format(value / 1048576) }}{%- endmacro %}
+{% block content %}
+<div class="dashboard">
+  <section aria-labelledby="storage-heading">
+    <h2 id="storage-heading">Storage</h2>
+    {% if storage.low_space %}<p class="notice" role="status">Low disk space. New downloads may fail.</p>{% endif %}
+    <div class="stats">
+      <div class="stat"><p class="eyebrow">Saved audio</p><strong>{{ size(storage.saved_bytes) }}</strong></div>
+      <div class="stat"><p class="eyebrow">Temporary cache</p><strong>{{ size(storage.cache_bytes) }}</strong></div>
+      <div class="stat"><p class="eyebrow">Disk free</p><strong>{{ size(storage.disk_free) }}</strong></div>
+    </div>
+    <div class="panel">
+      <dl class="storage-details">
+        <div><dt>Shared saved audio</dt><dd>{{ size(storage.shared_bytes) }}</dd></div>
+        <div><dt>Cache limit</dt><dd>{{ size(storage.budget) }}</dd></div>
+        <div><dt>Active transfers</dt><dd>{{ storage.active }}</dd></div>
+        <div><dt>Reserved for transfers</dt><dd>{{ size(storage.reserved) }}</dd></div>
+        <div><dt>Filesystem used / total</dt><dd>{{ size(storage.disk_used) }} / {{ size(storage.disk_total) }}</dd></div>
+      </dl>
+      <p>Saved audio counts each file once. Shared audio is included in that total. Filesystem usage includes other files on the disk; transfer reservations are capacity, not downloaded bytes.</p>
+    </div>
+  </section>
+  <section aria-labelledby="users-heading">
+    <h2 id="users-heading">Users</h2>
+    <p>Saved size includes downloaded likes and kept playlists. Shared files appear in each owner's size; exclusive size counts files retained by one user.</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">User</th><th scope="col">ListenBrainz</th><th scope="col">Downloaded / retained</th><th scope="col">Saved size</th><th scope="col">Exclusive size</th><th scope="col">Downloads</th></tr></thead>
+      <tbody>{% for account in users %}
+        <tr><th scope="row"><a href="#user-{{ account.id }}">{{ account.username }}</a>{% if account.admin %} · Admin{% endif %}</th><td>{{ account.listenbrainz_name or '—' }} · {{ account.link_status }}</td><td>{{ account.downloaded }} / {{ account.retained }}</td><td>{{ size(account.logical_bytes) }}</td><td>{{ size(account.exclusive_bytes) }}</td><td>{% for state, count in account.downloads.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% for account in users %}
+      <details class="panel" id="user-{{ account.id }}">
+        <summary>{{ account.username }} · Jobs and account</summary>
+        <h3>Downloads</h3>
+        {{ action('/admin/users/' ~ account.id ~ '/downloads', user.csrf, 'Retry downloads') }}
+        <h3>Personal mixes</h3>
+        {% if account.mix %}<p>{{ 'Running' if account.mix.running else 'Refresh failed' if account.mix.error else 'Ready' if account.mix.updated else 'Waiting for first refresh' }}</p>{% else %}<p>No mixes yet.</p>{% endif %}
+        {% if account.link_status == 'linked' %}{{ action('/admin/users/' ~ account.id ~ '/mixes', user.csrf, 'Queue mix refresh') }}{% endif %}
+        <h3>ListenBrainz loved tracks</h3>
+        {% if account.import %}
+          <p>{{ account.import.state }} · {{ account.import.fetched }} fetched · page {{ account.import.next_page }}{% if account.import.total_pages %} of {{ account.import.total_pages }}{% endif %}{% if account.import.error %} · Import needs attention{% endif %}</p>
+          <div class="actions">
+            {% if account.import.state == 'active' %}{{ action('/admin/users/' ~ account.id ~ '/pause', user.csrf, 'Pause import') }}{% endif %}
+            {% if account.link_status == 'linked' %}
+              {{ action('/admin/users/' ~ account.id ~ '/resume', user.csrf, 'Resume import') }}
+              {{ action('/admin/users/' ~ account.id ~ '/retry-matches', user.csrf, 'Retry unmatched tracks') }}
+            {% endif %}
+          </div>
+        {% else %}<p>No import yet.</p>{% endif %}
+        <h3>Scrobbles</h3>
+        <p>{% for state, count in account.scrobbles.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}No scrobbles.{% endfor %}</p>
+        {% if account.link_status == 'linked' %}{{ action('/admin/users/' ~ account.id ~ '/retry-scrobbles', user.csrf, 'Retry failed scrobbles') }}{% endif %}
+        <details>
+          <summary>Reset browser password</summary>
+          <p>This signs the user out and invalidates their music-client password. Their library and ListenBrainz link are kept.</p>
+          <form method="post" action="/admin/users/{{ account.id }}/password">
+            {{ csrf(user.csrf) }}
+            <label>New browser password<input name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>
+            <label><input name="confirm" type="checkbox" value="yes" required> Reset password for {{ account.username }} and disconnect their sessions</label>
+            <button type="submit">Reset password</button>
+          </form>
+        </details>
+      </details>
+    {% endfor %}
+  </section>
+  <section class="panel admin-panel">
+    {{ heading('Create user') }}
+    <form method="post" action="/admin/users">
+      {{ csrf(user.csrf) }}
+      <label>Username<input name="username" required maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Initial browser password<input name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>
+      <button type="submit">Create user</button>
+    </form>
+  </section>
+  <section class="panel">
+    {{ heading('Download queue') }}
+    <p>{% for state, count in job_counts.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}No jobs.{% endfor %} · Shared recordings count once.</p>
+    {% if jobs %}<p>Up to 100 failed recordings. Retry through an owner's controls above.</p>
+      <div class="table-scroll"><table><thead><tr><th scope="col">Recording</th><th scope="col">Attempts</th><th scope="col">Owners</th></tr></thead><tbody>
+      {% for job in jobs %}<tr><td>{{ job.title or job.source }}</td><td>{{ job.attempts }}</td><td>{{ job.owners }}</td></tr>{% endfor %}
+      </tbody></table></div>
+    {% endif %}
+  </section>
+  <section class="panel">
+    {{ heading('Playlist import queue') }}
+    <p>View preview and refresh progress, pause, resume, cancel or retry jobs.</p>
+    <a class="button secondary" href="/admin/import-queue">Manage import queue</a>
+  </section>
+  <section class="panel">
+    {{ heading('Shared YouTube charts') }}
+    <p>Shared charts are added from the Playlists page. Paste a public YouTube playlist URL, choose <em>Everyone</em>, preview it, then confirm <em>Add shared chart</em>.</p>
+    <div class="actions"><a class="button secondary" href="/playlists">Add a shared chart</a></div>
+    {% for chart in charts %}<div class="playlist-row">
+      <div class="playlist-info"><h3><a href="/playlist-imports/{{ chart.id }}">{{ chart.title }}</a></h3><p>{{ 'Scheduled' if chart.state == 'complete' else chart.state|capitalize }}{% if chart.total %} · {{ chart.processed }} / {{ chart.total }} processed{% endif %}</p>{% if chart.error %}<p>{{ chart.error }}; previous snapshot kept.</p>{% endif %}</div>
+      <form method="post" action="/admin/charts/{{ chart.id }}/rename">
+        {{ csrf(user.csrf) }}
+        <label>Custom name
+          <input name="name" maxlength="200"
+                 value="{{ chart.custom_title or '' }}"
+                 placeholder="{{ chart.source_title }}">
+        </label>
+        <p>Leave blank to use the YouTube playlist name.</p>
+        <button type="submit">Save name</button>
+      </form>
+      <form method="post" action="/admin/charts/{{ chart.id }}/schedule">
+        {{ csrf(user.csrf) }}
+        <label>Refresh every (days)
+          <input type="number" name="days" min="1" max="36500" required
+                 value="{{ chart.refresh_days }}">
+        </label>
+        <p>Counted from the last successful check. Minimum 1 day.</p>
+        <button type="submit">Save interval</button>
+      </form>
+      {% if chart.error and not chart.running %}<div class="actions">{{ action('/admin/charts/' ~ chart.id ~ '/retry', user.csrf, 'Retry refresh') }}</div>{% endif %}
+    </div>{% else %}<p>No shared charts.</p>{% endfor %}
+  </section>
+  <section class="panel">
+    {{ heading('Internet radio stations') }}
+    <p>Add a direct audio stream URL. Stations are shared with all users;
+      compatible music apps play the stream directly.</p>
+    <form method="post" action="/admin/stations">
+      {{ csrf(user.csrf) }}
+      <label>Station name
+        <input name="name" required maxlength="200">
+      </label>
+      <label>Stream URL
+        <input type="url" name="streamUrl" required maxlength="2048"
+               placeholder="https://radio.example/stream.mp3">
+      </label>
+      <label>Homepage URL (optional)
+        <input type="url" name="homepageUrl" maxlength="2048">
+      </label>
+      <label>Artwork URL (optional)
+        <input type="url" name="artworkUrl" maxlength="2048"
+               placeholder="https://radio.example/logo.png">
+      </label>
+      <p class="muted">Use a direct image link accessible to your music app.</p>
+      <button type="submit">Add station</button>
+    </form>
+    {% for station in stations %}
+      <details>
+        <summary>{{ station.name }}</summary>
+        <form method="post" action="/admin/stations/{{ station.id }}/save">
+          {{ csrf(user.csrf) }}
+          <label>Station name
+            <input name="name" required maxlength="200"
+                   value="{{ station.name }}">
+          </label>
+          <label>Stream URL
+            <input type="url" name="streamUrl" required maxlength="2048"
+                   value="{{ station.streamUrl }}">
+          </label>
+          <label>Homepage URL (optional)
+            <input type="url" name="homepageUrl" maxlength="2048"
+                   value="{{ station.get('homePageUrl', '') }}">
+          </label>
+          <label>Artwork URL (optional)
+            <input type="url" name="artworkUrl" maxlength="2048"
+                   value="{{ station.get('artworkUrl', '') }}">
+          </label>
+          {% if station.get('artworkUrl') %}
+            <p><a href="{{ station.artworkUrl }}" target="_blank"
+                  rel="noopener noreferrer">View artwork</a></p>
+          {% endif %}
+          <button type="submit">Save station</button>
+        </form>
+        {{ action('/admin/stations/' ~ station.id ~ '/delete',
+                  user.csrf, 'Delete station', danger=true) }}
+      </details>
+    {% else %}<p>No internet radio stations.</p>{% endfor %}
+  </section>
+  <section class="panel" aria-labelledby="audio-heading">
+    <h2 id="audio-heading">Audio providers and limits</h2>
+    <p>Choose the source for playback and background downloads separately. A cached or saved recording can be reused by either role. Deployment ceilings come from environment variables and cannot be exceeded.</p>
+    <div class="notice audio-provider-notice">
+      <strong>Quality guide.</strong> Rhythmax uses the public JioSaavn service at saavn.odskyler.com and requests 320 kbps AAC. lbbridge preserves AAC or converts to Opus at a 320 kbps target after validation. YouTube Music remains available, but its source bitrate depends on the recording.
+    </div>
+    <form class="audio-settings-form" method="post" action="/admin/audio">
+      {{ csrf(user.csrf) }}
+      <fieldset class="audio-settings-group">
+        <legend>Provider roles</legend>
+        <div class="audio-provider-grid">
+          <label>Streaming provider
+            <select name="stream_provider">
+              <option value="rhythmax"{% if audio.stream_provider == 'rhythmax' %} selected{% endif %}>Rhythmax · JioSaavn 320 kbps</option>
+              <option value="youtube"{% if audio.stream_provider == 'youtube' %} selected{% endif %}>YouTube Music</option>
+              <option value="jumo"{% if audio.stream_provider == 'jumo' %} selected{% endif %}>Jumo-DL · Qobuz</option>
+            </select>
+            <small>Used when a client starts playback.</small>
+          </label>
+          <label>Downloading provider
+            <select name="download_provider">
+              <option value="rhythmax"{% if audio.download_provider == 'rhythmax' %} selected{% endif %}>Rhythmax · JioSaavn 320 kbps</option>
+              <option value="youtube"{% if audio.download_provider == 'youtube' %} selected{% endif %}>YouTube Music</option>
+              <option value="jumo"{% if audio.download_provider == 'jumo' %} selected{% endif %}>Jumo-DL · Qobuz</option>
+            </select>
+            <small>Used by saved-library and background downloads.</small>
+          </label>
+        </div>
+        <label class="audio-checkbox">Allow YouTube Music fallback when a public provider is unavailable
+          <input name="youtube_fallback" type="checkbox" value="yes"{% if audio.youtube_fallback %} checked{% endif %}>
+        </label>
+        <small class="audio-help">Fallback is opt-in behavior for Jumo-DL and Rhythmax failures. Public providers can be rate-limited or temporarily offline.</small>
+      </fieldset>
+      <fieldset class="audio-settings-group">
+        <legend>Output and provider deadline</legend>
+        <div class="audio-provider-grid">
+          <label>Audio format
+            <select name="policy">
+              <option value="aac"{% if audio.policy == 'aac' %} selected{% endif %}>AAC / M4A · 320 kbps target</option>
+              <option value="opus"{% if audio.policy == 'opus' %} selected{% endif %}>Opus / WebM · 320 kbps target</option>
+            </select>
+          </label>
+          <label>Provider timeout (seconds)
+            <input name="timeout_seconds" type="number" min="5" max="600" step="1" required value="{{ audio.timeout_seconds }}">
+          </label>
+        </div>
+        <small class="audio-help">Rhythmax requests the 320 kbps tier, preserves AAC, and converts to Opus when selected. YouTube Music is not upscaled when its source is lower.</small>
+      </fieldset>
+      <fieldset class="audio-settings-group">
+        <legend>Storage limits</legend>
+        <div class="audio-limit-grid">
+          <label>Audio cache limit (MB)
+            <input name="cache_mb" type="number" min="2" max="{{ '%.2f'|format(audio_ceilings.cache_mb) }}" step="0.01" required value="{{ mb(audio.cache_bytes) }}">
+            <small>Temporary playback files.</small>
+          </label>
+          <label>Maximum file size (MB)
+            <input name="file_max_mb" type="number" min="1" max="{{ '%.2f'|format(audio_ceilings.file_max_mb) }}" step="0.01" required value="{{ mb(audio.file_max_bytes) }}">
+            <small>Limit for one acquired recording.</small>
+          </label>
+          <label>Free-space reserve (MB)
+            <input name="free_reserve_mb" type="number" min="0" max="{{ '%.2f'|format(audio_ceilings.free_reserve_mb) }}" step="0.01" required value="{{ mb(audio.free_reserve_bytes) }}">
+            <small>Kept free during downloads.</small>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset class="audio-settings-group">
+        <legend>Jumo-DL compatibility</legend>
+        <small class="audio-help">These settings are only used when Jumo-DL is selected. Rhythmax uses its public service defaults and does not require a subscription or stored credentials.</small>
+        <div class="audio-provider-grid">
+          <label>Jumo-DL URL
+            <input name="jumo_base_url" type="url" required value="{{ audio.jumo_base_url }}">
+          </label>
+          <label>Jumo region
+            <input name="jumo_region" type="text" maxlength="2" pattern="[A-Za-z]{2}" value="{{ audio.jumo_region }}" placeholder="Automatic">
+          </label>
+        </div>
+        <label>Jumo lossless quality
+          <select name="jumo_quality">
+            <option value="original"{% if audio.jumo_quality == 'original' %} selected{% endif %}>Original / hi-res when available</option>
+            <option value="cd"{% if audio.jumo_quality == 'cd' %} selected{% endif %}>CD quality</option>
+          </select>
+        </label>
+      </fieldset>
+      <button type="submit">Save audio settings</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

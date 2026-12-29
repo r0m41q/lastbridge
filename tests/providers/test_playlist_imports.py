@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 from support.catalog import SONG
 
-from lastbridge.features.catalog.adapters.youtube.worker import execute
-from lastbridge.features.playlists.adapters.youtube.imports import (
+from lbbridge.features.catalog.adapters.youtube.worker import execute
+from lbbridge.features.playlists.adapters.youtube.imports import (
     PlaylistProvider,
 )
-from lastbridge.shared.errors import CatalogError, ProviderError
+from lbbridge.shared.errors import CatalogError, ProviderError
 
 
 def test_playlist_worker_requests_pagination_and_strips_session_fields(

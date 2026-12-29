@@ -3,27 +3,27 @@ from dataclasses import replace
 
 import pytest
 
-from lastbridge.features.playback.adapters.filesystem.artwork import (
+from lbbridge.features.playback.adapters.filesystem.artwork import (
     AlbumCovers,
 )
-from lastbridge.features.playback.adapters.filesystem.enrichment import (
+from lbbridge.features.playback.adapters.filesystem.enrichment import (
     EnrichmentFiles,
 )
-from lastbridge.features.playback.adapters.filesystem.metadata import (
+from lbbridge.features.playback.adapters.filesystem.metadata import (
     MetadataWriter,
 )
-from lastbridge.features.playback.adapters.filesystem.storage import AudioFiles
-from lastbridge.features.playback.adapters.http.response import AudioResponse
-from lastbridge.features.playback.adapters.sqlite.enrichment import (
+from lbbridge.features.playback.adapters.filesystem.storage import AudioFiles
+from lbbridge.features.playback.adapters.http.response import AudioResponse
+from lbbridge.features.playback.adapters.sqlite.enrichment import (
     EnrichmentRepository,
 )
-from lastbridge.features.playback.adapters.sqlite.repository import (
+from lbbridge.features.playback.adapters.sqlite.repository import (
     MediaFileRepository,
 )
-from lastbridge.features.playback.application.enrichment import SavedEnrichment
-from lastbridge.features.playback.application.media import MediaPlacement
-from lastbridge.features.playback.application.service import AudioCache
-from lastbridge.features.playback.domain.models import MediaDescriptor
+from lbbridge.features.playback.application.enrichment import SavedEnrichment
+from lbbridge.features.playback.application.media import MediaPlacement
+from lbbridge.features.playback.application.service import AudioCache
+from lbbridge.features.playback.domain.models import MediaDescriptor
 from support.artwork import FakeArtwork
 from support.audio import SOURCE, FakeAudio
 from support.build_accounts import make_accounts

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import lastbridge.features.discovery.adapters.sqlite.repository as mix_store
+import lbbridge.features.discovery.adapters.sqlite.repository as mix_store
 from support.catalog import SONG, body, get
 from support.mix_offer import Offer
 from support.sync import run, uid

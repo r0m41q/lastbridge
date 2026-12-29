@@ -7,7 +7,7 @@ from support.catalog import ALBUM, ARTIST
 from support.library import make_store
 from support.search import GatedSearchProvider, settle
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 OTHER = "MPRE_other_album"
 

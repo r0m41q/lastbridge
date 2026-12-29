@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from lastbridge.config import Settings
+from lbbridge.config import Settings
 from support.application import make_app as create_app
 from support.build_accounts import make_accounts
 

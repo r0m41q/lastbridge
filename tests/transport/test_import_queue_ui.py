@@ -2,7 +2,7 @@ import pytest
 from support.imports import URL, browser, user
 from support.library import run
 
-from lastbridge.shared.errors import StorageError
+from lbbridge.shared.errors import StorageError
 
 
 def test_preview_returns_queue_report_without_provider_request(

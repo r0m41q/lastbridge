@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 from support.catalog import ALBUM, ARTIST, CREDITS, SONG, THUMBNAILS
 
 

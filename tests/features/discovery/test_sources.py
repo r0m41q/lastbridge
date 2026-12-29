@@ -5,11 +5,11 @@ from uuid import UUID
 import pytest
 from support.catalog import ALBUM, CREDITS, SONG
 
-from lastbridge.features.discovery.application import sources
-from lastbridge.features.discovery.domain.models import Known, TasteSample
-from lastbridge.features.discovery.domain.policy import key
-from lastbridge.shared.errors import ProviderError
-from lastbridge.shared.listening import ListenError
+from lbbridge.features.discovery.application import sources
+from lbbridge.features.discovery.domain.models import Known, TasteSample
+from lbbridge.features.discovery.domain.policy import key
+from lbbridge.shared.errors import ProviderError
+from lbbridge.shared.listening import ListenError
 
 NAME = "listener"
 TOKEN = "listener-access-token"

@@ -8,17 +8,17 @@ from pathlib import Path
 
 import pytest
 
-from lastbridge.features.catalog.domain.matching import match_recording
-from lastbridge.features.catalog.domain.models import Candidate, Recording
-from lastbridge.providers.youtube import YouTubeProvider, run_worker
-from lastbridge.providers.youtube_worker import (
+from lbbridge.features.catalog.domain.matching import match_recording
+from lbbridge.features.catalog.domain.models import Candidate, Recording
+from lbbridge.providers.youtube import YouTubeProvider, run_worker
+from lbbridge.providers.youtube_worker import (
     audio_formats,
     classify_error,
     format_summary,
     select_format,
 )
-from lastbridge.shared.errors import ProviderError
-from lastbridge.tooling.probe import probe_one
+from lbbridge.shared.errors import ProviderError
+from lbbridge.tooling.probe import probe_one
 
 RECORDING = Recording("Björk", "Jóga", "Homogenic", 305)
 CANDIDATE = Candidate(
@@ -161,7 +161,7 @@ def test_timed_out_sample_removes_partial_files(
         raise ProviderError("timeout")
 
     monkeypatch.setattr(
-        "lastbridge.providers.youtube.run_worker", failing_worker
+        "lbbridge.providers.youtube.run_worker", failing_worker
     )
     with pytest.raises(ProviderError, match="^timeout$"):
         YouTubeProvider().inspect(CANDIDATE.source_id, tmp_path)
@@ -180,7 +180,7 @@ def test_sample_does_not_overwrite_existing_file(
         return {"sample": {"file": filename}}
 
     monkeypatch.setattr(
-        "lastbridge.providers.youtube.run_worker", successful_worker
+        "lbbridge.providers.youtube.run_worker", successful_worker
     )
     with pytest.raises(ProviderError, match="^sample_exists$"):
         YouTubeProvider().inspect(CANDIDATE.source_id, tmp_path)
@@ -200,7 +200,7 @@ def test_probe_does_not_claim_playback_after_resolution_only() -> None:
 
 def test_cli_requires_opt_in_before_any_network_call() -> None:
     completed = subprocess.run(
-        [sys.executable, "-m", "lastbridge.probe", "--suite"],
+        [sys.executable, "-m", "lbbridge.probe", "--suite"],
         capture_output=True,
         text=True,
         timeout=3,

@@ -1,9 +1,9 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.playlists.adapters.sqlite.repository import (
+from lbbridge.features.playlists.adapters.sqlite.repository import (
     PlaylistRepository,
 )
-from lastbridge.features.playlists.application.service import (
+from lbbridge.features.playlists.application.service import (
     Playlists as PlaylistsService,
 )
 

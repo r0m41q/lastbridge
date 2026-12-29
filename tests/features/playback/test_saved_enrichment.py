@@ -9,12 +9,13 @@ from support.audio import SOURCE
 from support.build_accounts import make_accounts
 from support.enrichment import audio_packets, make_enrichment
 
-from lastbridge.features.playback.adapters.filesystem.metadata import (
+from lbbridge.features.playback.adapters.filesystem.metadata import (
     MetadataWriter,
 )
-from lastbridge.features.playback.application.artwork import SavedArtwork
-from lastbridge.features.playback.domain.enrichment import lyric_file
-from lastbridge.shared.errors import CatalogError, StorageError
+from lbbridge.features.playback.application.artwork import SavedArtwork
+from lbbridge.features.playback.domain.enrichment import lyric_file
+from lbbridge.shared.errors import CatalogError, StorageError
+from lbbridge.shared.identity import REPAIR_PREFIX
 
 
 @pytest.mark.parametrize("policy", ["aac", "opus"])
@@ -52,7 +53,7 @@ def test_repairs_tags_lyrics_and_optional_art_without_changing_audio(
         assert repeated["embedded_lyrics"]
         assert audio_packets(path) == before
         assert path.with_suffix(".lrc").read_text() == "User edited lyrics"
-        assert not list(path.parent.glob(".lastbridge-*"))
+        assert not list(path.parent.glob(".*"))
         assert not audio.provider.calls
         await audio.close()
 
@@ -172,7 +173,7 @@ def test_repair_failure_preserves_audio_and_inventory(tmp_path, failure):
         assert svc.media.get(SOURCE, "aac") == record
         assert audio.entries[f"{SOURCE}-aac"]["size"] == record.size
         assert not audio.storage.leases
-        assert not list(path.parent.glob(".lastbridge-*"))
+        assert not list(path.parent.glob(".*"))
         await audio.close()
 
     asyncio.run(scenario())
@@ -201,7 +202,7 @@ def test_cancellation_joins_writer_before_releasing_file(tmp_path):
             await task
         assert path.read_bytes() == before
         assert not audio.storage.leases
-        assert not list(path.parent.glob(".lastbridge-*"))
+        assert not list(path.parent.glob(".*"))
         await audio.close()
 
     asyncio.run(scenario())
@@ -242,7 +243,7 @@ def test_concurrent_changes_cannot_publish_stale_repairs(tmp_path, change):
         if change == "lease":
             await audio.release(key)
         assert not audio.storage.leases
-        assert not list(path.parent.glob(".lastbridge-*"))
+        assert not list(path.parent.glob(".*"))
         await audio.close()
 
     asyncio.run(scenario())
@@ -274,7 +275,7 @@ def test_interrupted_publication_recovers_using_committed_inventory(
         svc, audio, record, path = make_enrichment(tmp_path)
         before = path.read_bytes()
         await audio.close()
-        backup = path.with_name(f".lastbridge-repair-{path.name}.bak")
+        backup = path.with_name(f"{REPAIR_PREFIX}{path.name}.bak")
         os.link(path, backup)
         path.unlink()
         repaired = before + b"repaired tags"
@@ -282,7 +283,7 @@ def test_interrupted_publication_recovers_using_committed_inventory(
         if committed:
             svc.media.save(replace(record, size=len(repaired)))
         # Use the real startup restore path, without generating new audio.
-        from lastbridge.features.playback.adapters.filesystem.storage import (
+        from lbbridge.features.playback.adapters.filesystem.storage import (
             AudioFiles,
         )
 
@@ -387,7 +388,7 @@ def test_status_write_failure_does_not_leave_unowned_lyrics(tmp_path):
         assert not path.with_suffix(".lrc").exists()
         assert svc.media.get(SOURCE, "aac").size == path.stat().st_size
         assert not audio.storage.leases
-        assert not list(path.parent.glob(".lastbridge-*"))
+        assert not list(path.parent.glob(".*"))
         await audio.close()
 
     asyncio.run(scenario())

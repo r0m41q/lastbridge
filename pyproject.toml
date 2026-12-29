@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "lastbridge"
+name = "lbbridge"
 version = "0.1.0"
 description = "ListenBrainz discovery through an OpenSubsonic-compatible music server"
 readme = "README.md"
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lastbridge = "lastbridge.__main__:main"
+lbbridge = "lbbridge.__main__:main"
 
 [dependency-groups]
 probe = []
@@ -31,7 +31,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lastbridge"]
+packages = ["src/lbbridge"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

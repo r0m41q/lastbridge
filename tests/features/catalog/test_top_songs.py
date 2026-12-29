@@ -6,7 +6,7 @@ from support.artists import TOP_LIST, age_extras, track
 from support.build_catalog import make_catalog
 from support.catalog import ALBUM, ARTIST, CREDITS, body, get
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 HOUR, DAY = 3600, 86400
 
@@ -265,7 +265,7 @@ def test_slow_list_ends_at_the_time_limit(artist_pages, monkeypatch):
         "Hanging", (), {"fetch": staticmethod(hang)}
     )
     monkeypatch.setattr(
-        "lastbridge.features.catalog.application.artist_extras.TOPS_TIMEOUT",
+        "lbbridge.features.catalog.application.artist_extras.TOPS_TIMEOUT",
         0.05,
     )
     error = body(get(service, "getTopSongs", id=artist))["error"]

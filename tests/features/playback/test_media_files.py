@@ -8,34 +8,35 @@ import httpx
 import pytest
 from support.audio import SOURCE, FakeAudio
 
-from lastbridge.features.playback.adapters.filesystem.metadata import (
+from lbbridge.features.playback.adapters.filesystem.metadata import (
     MetadataWriter,
 )
-from lastbridge.features.playback.adapters.filesystem.storage import AudioFiles
-from lastbridge.features.playback.adapters.http.response import AudioResponse
-from lastbridge.features.playback.adapters.jellyfin.notifier import (
+from lbbridge.features.playback.adapters.filesystem.storage import AudioFiles
+from lbbridge.features.playback.adapters.http.response import AudioResponse
+from lbbridge.features.playback.adapters.jellyfin.notifier import (
     JellyfinScanNotifier,
 )
-from lastbridge.features.playback.adapters.sqlite.repository import (
+from lbbridge.features.playback.adapters.sqlite.repository import (
     MediaFileRepository,
 )
-from lastbridge.features.playback.application.media import MediaPlacement
-from lastbridge.features.playback.application.service import AudioCache
-from lastbridge.features.playback.domain.models import (
+from lbbridge.features.playback.application.media import MediaPlacement
+from lbbridge.features.playback.application.service import AudioCache
+from lbbridge.features.playback.domain.models import (
     MediaDescriptor,
     MediaFile,
 )
-from lastbridge.features.playback.domain.paths import saved_relative_path
-from lastbridge.platform.credentials import Credentials
-from lastbridge.platform.database import Database
-from lastbridge.platform.migrations import migrate
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playback.domain.paths import saved_relative_path
+from lbbridge.platform.credentials import Credentials
+from lbbridge.platform.database import Database
+from lbbridge.platform.migrations import migrate
+from lbbridge.shared.errors import CatalogError
+from lbbridge.shared.identity import DATABASE_FILE
 
 
 def make_repository(tmp_path):
     directory = tmp_path / "data"
     directory.mkdir(exist_ok=True)
-    credentials = Credentials(directory, directory / "lastbridge.sqlite3")
+    credentials = Credentials(directory, directory / DATABASE_FILE)
     database = Database(directory)
     migrate(database, credentials)
     return MediaFileRepository(database), database
@@ -277,7 +278,7 @@ def test_metadata_writer_uses_format_tags_without_transcoding(
         Path(command[-1]).write_bytes(b"tagged audio")
 
     monkeypatch.setattr(
-        "lastbridge.features.playback.adapters.filesystem.metadata"
+        "lbbridge.features.playback.adapters.filesystem.metadata"
         ".subprocess.run",
         run,
     )

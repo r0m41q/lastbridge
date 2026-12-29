@@ -50,10 +50,10 @@ RUN apt-get source ffmpeg=7:7.1.5-0+deb13u1 \
     && make -j2 ffmpeg ffprobe \
     && install -Dm755 ffmpeg /media/bin/ffmpeg \
     && install -Dm755 ffprobe /media/bin/ffprobe \
-    && install -Dm644 COPYING.LGPLv2.1 /media/share/lastbridge-media/COPYING.LGPLv2.1 \
-    && mkdir -p /media/share/lastbridge-media/source \
-    && cp ../ffmpeg_*.dsc ../ffmpeg_*.tar.* /media/share/lastbridge-media/source/ \
-    && cp config.h /media/share/lastbridge-media/config.h
+    && install -Dm644 COPYING.LGPLv2.1 /media/share/lbbridge-media/COPYING.LGPLv2.1 \
+    && mkdir -p /media/share/lbbridge-media/source \
+    && cp ../ffmpeg_*.dsc ../ffmpeg_*.tar.* /media/share/lbbridge-media/source/ \
+    && cp config.h /media/share/lbbridge-media/config.h
 
 FROM base AS runtime
 
@@ -72,11 +72,11 @@ WORKDIR /app
 RUN python -m pip uninstall -y pip
 COPY --from=builder /app/venv /app/venv
 
-RUN useradd --uid 10001 --create-home lastbridge \
+RUN useradd --uid 10001 --create-home lbbridge \
     && mkdir -p /app/data/cache /app/data/saved /app/credentials \
-    && chown -R lastbridge:lastbridge /app/data /app/credentials
+    && chown -R lbbridge:lbbridge /app/data /app/credentials
 
-USER lastbridge
-ENV LASTBRIDGE_HOST=0.0.0.0 LASTBRIDGE_DATA_DIR=/app/data
+USER lbbridge
+ENV LBBRIDGE_HOST=0.0.0.0 LBBRIDGE_DATA_DIR=/app/data
 EXPOSE 5274
-CMD ["lastbridge"]
+CMD ["lbbridge"]

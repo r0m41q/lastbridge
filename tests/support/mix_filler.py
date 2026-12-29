@@ -8,10 +8,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from lastbridge.config import Settings
-from lastbridge.features.discovery.application.filler import Filler
-from lastbridge.features.discovery.domain.models import TasteSample
-from lastbridge.features.discovery.domain.policy import COOLDOWN, DAY
+from lbbridge.config import Settings
+from lbbridge.features.discovery.application.filler import Filler
+from lbbridge.features.discovery.domain.models import TasteSample
+from lbbridge.features.discovery.domain.policy import COOLDOWN, DAY
 from support.clock import FakeTime
 from support.listenbrainz import FakeListenBrainz
 

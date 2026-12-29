@@ -4,10 +4,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from lastbridge.config import Settings
-from lastbridge.features.accounts.application.tokens import seal
-from lastbridge.providers.listenbrainz.client import ListenBrainz
-from lastbridge.providers.listenbrainz.limiter import Limiter
+from lbbridge.config import Settings
+from lbbridge.features.accounts.application.tokens import seal
+from lbbridge.providers.listenbrainz.client import ListenBrainz
+from lbbridge.providers.listenbrainz.limiter import Limiter
 from support.accounts import PASSWORD
 from support.application import make_app as create_app
 from support.catalog import get, search

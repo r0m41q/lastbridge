@@ -5,9 +5,9 @@ import pickle
 
 import pytest
 
-from lastbridge.providers.listenbrainz.client import ListenBrainz
-from lastbridge.providers.metabrainz.oauth import MetaBrainz
-from lastbridge.shared.listening import ListenError
+from lbbridge.providers.listenbrainz.client import ListenBrainz
+from lbbridge.providers.metabrainz.oauth import MetaBrainz
+from lbbridge.shared.listening import ListenError
 
 CLIENT_METHODS = (
     "submit_listen",

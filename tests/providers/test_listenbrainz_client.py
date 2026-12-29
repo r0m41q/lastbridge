@@ -5,11 +5,11 @@ import logging
 import httpx
 import pytest
 
-from lastbridge.providers.agent import USER_AGENT
-from lastbridge.providers.listenbrainz import client as module
-from lastbridge.providers.listenbrainz.client import ListenBrainz
-from lastbridge.providers.listenbrainz.limiter import Limiter
-from lastbridge.shared.listening import ListenError
+from lbbridge.providers.agent import USER_AGENT
+from lbbridge.providers.listenbrainz import client as module
+from lbbridge.providers.listenbrainz.client import ListenBrainz
+from lbbridge.providers.listenbrainz.limiter import Limiter
+from lbbridge.shared.listening import ListenError
 
 TOKEN = "meba_test-access-token"
 MBID = "e97f805a-ab48-4c52-855e-07049142113d"

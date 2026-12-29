@@ -2,7 +2,7 @@ from support.audio import AUDIO
 from support.catalog import SONG, body, get, search
 from support.library import complete_jobs, run
 
-from lastbridge.features.administration.domain.accounting import (
+from lbbridge.features.administration.domain.accounting import (
     account_storage,
 )
 

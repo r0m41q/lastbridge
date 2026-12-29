@@ -28,18 +28,18 @@ from support.sync import (
     uid,
 )
 
-from lastbridge.app import create_app
-from lastbridge.bootstrap import Providers
-from lastbridge.config import Settings
-from lastbridge.features.accounts.application.tokens import seal
-from lastbridge.features.catalog.application.service import (
+from lbbridge.app import create_app
+from lbbridge.bootstrap import Providers
+from lbbridge.config import Settings
+from lbbridge.features.accounts.application.tokens import seal
+from lbbridge.features.catalog.application.service import (
     Catalog as CatalogService,
 )
-from lastbridge.providers.agent import USER_AGENT
-from lastbridge.providers.listenbrainz.client import SUBMISSION_VERSION
-from lastbridge.shared.errors import CatalogError
-from lastbridge.shared.listening import ListenError
-from lastbridge.shared.recordings import recording_key
+from lbbridge.providers.agent import USER_AGENT
+from lbbridge.providers.listenbrainz.client import SUBMISSION_VERSION
+from lbbridge.shared.errors import CatalogError
+from lbbridge.shared.listening import ListenError
+from lbbridge.shared.recordings import recording_key
 
 
 def pages(fake):
@@ -591,7 +591,7 @@ def test_first_import_after_linking_saves_matches_without_sending_loves(
     fake_listenbrainz.default(
         "loves",
         lambda name, current: loves(
-            tracks[(current - 1) * 100: current * 100], 2
+            tracks[(current - 1) * 100 : current * 100], 2
         ),
     )
     documents = {
@@ -699,7 +699,7 @@ def test_conservative_match_refuses_versions_covers_and_ambiguity(
         return {"songs": candidates}
 
     app.state.services.catalog.provider.fetch = fetch
-    from lastbridge.shared.errors import ProviderError
+    from lbbridge.shared.errors import ProviderError
 
     with pytest.raises(ProviderError, match="ambiguous_match"):
         run(

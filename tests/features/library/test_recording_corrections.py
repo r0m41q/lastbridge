@@ -15,7 +15,7 @@ from support.corrections import (
 from support.imports import accept, browser, user
 from support.library import complete_jobs, run, user_id
 
-from lastbridge.shared.errors import CatalogError, StorageError
+from lbbridge.shared.errors import CatalogError, StorageError
 
 
 def test_correction_keeps_ids_favorites_playlists_and_other_users(

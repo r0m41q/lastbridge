@@ -4,8 +4,8 @@ import sqlite3
 
 import pytest
 
-from lastbridge.platform.database import Database
-from lastbridge.shared.errors import StorageError
+from lbbridge.platform.database import Database
+from lbbridge.shared.errors import StorageError
 
 
 def test_failed_transaction_rolls_back_before_mapping_driver_error(tmp_path):

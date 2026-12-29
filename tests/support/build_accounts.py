@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from lastbridge.bootstrap import account_storage
-from lastbridge.config import Settings
-from lastbridge.features.accounts.application.service import Accounts
+from lbbridge.bootstrap import account_storage
+from lbbridge.config import Settings
+from lbbridge.features.accounts.application.service import Accounts
 
 
 def make_accounts(directory: Path) -> Accounts:

@@ -15,9 +15,9 @@ from support.listen_check import (
 )
 from support.sync import deliver, rows, run, uid
 
-from lastbridge.features.listen_sync.domain.checks import select
-from lastbridge.shared.listening import ListenError
-from lastbridge.shared.recordings import recording_key
+from lbbridge.features.listen_sync.domain.checks import select
+from lbbridge.shared.listening import ListenError
+from lbbridge.shared.recordings import recording_key
 
 
 def test_unidentified_play_is_recorded_until_fixed_on_listenbrainz(

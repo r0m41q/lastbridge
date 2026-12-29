@@ -4,8 +4,8 @@ import pytest
 from support.accounts import PASSWORD, csrf, login
 from support.build_accounts import make_accounts
 
-from lastbridge.features.accounts.domain.security import validate_account
-from lastbridge.transport.browser.rendering import Page, document
+from lbbridge.features.accounts.domain.security import validate_account
+from lbbridge.transport.browser.rendering import Page, document
 
 
 class Markup(HTMLParser):
@@ -48,7 +48,7 @@ def test_local_styles_load_under_csp_without_script_permissions(service):
     favicon = client.get("/assets/favicon.svg")
     assert favicon.status_code == 200
     assert favicon.headers["content-type"].startswith("image/svg+xml")
-    assert "<title>Lastbridge</title>" in favicon.text
+    assert "<title>lbbridge</title>" in favicon.text
     assert client.get("/assets/../accounts.py").status_code == 404
 
 

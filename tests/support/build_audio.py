@@ -2,12 +2,12 @@
 
 from pathlib import Path
 
-from lastbridge.features.playback.adapters.filesystem.storage import AudioFiles
-from lastbridge.features.playback.adapters.http.response import AudioResponse
-from lastbridge.features.playback.adapters.youtube.provider import (
+from lbbridge.features.playback.adapters.filesystem.storage import AudioFiles
+from lbbridge.features.playback.adapters.http.response import AudioResponse
+from lbbridge.features.playback.adapters.youtube.provider import (
     AudioProvider,
 )
-from lastbridge.features.playback.application.service import (
+from lbbridge.features.playback.application.service import (
     AudioCache as AudioCacheService,
 )
 

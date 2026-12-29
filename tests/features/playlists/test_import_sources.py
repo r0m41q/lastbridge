@@ -4,8 +4,8 @@ import pytest
 from support.imports import URL, browser, user
 from support.library import run
 
-from lastbridge.features.playlists.domain.imports import playlist_source
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playlists.domain.imports import playlist_source
+from lbbridge.shared.errors import CatalogError
 
 RETIRED = "Last.fm playlists can no longer be imported"
 LASTFM_URL = "https://www.last.fm/user/someone/playlists/12345"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-SOURCE = Path(__file__).resolve().parents[2] / "src" / "lastbridge"
+SOURCE = Path(__file__).resolve().parents[2] / "src" / "lbbridge"
 FEATURES = (
     "accounts",
     "administration",
@@ -44,10 +44,10 @@ def violations(module, source):
     problems = []
     feature = parts[2]
     layer = parts[3]
-    feature_module = module.startswith("lastbridge.features.")
+    feature_module = module.startswith("lbbridge.features.")
     for name in imports(module, tree):
         root = name.split(".")[0]
-        if feature_module and name.startswith("lastbridge.features."):
+        if feature_module and name.startswith("lbbridge.features."):
             target = name.split(".")
             if target[2] != feature and target[3:4] != ["domain"]:
                 problems.append("cross-feature implementation: " + name)
@@ -69,13 +69,13 @@ def violations(module, source):
         if layer in ("domain", "application"):
             allowed = (
                 root in sys.stdlib_module_names
-                or name.startswith("lastbridge.shared.")
-                or name.startswith(f"lastbridge.features.{feature}.domain")
+                or name.startswith("lbbridge.shared.")
+                or name.startswith(f"lbbridge.features.{feature}.domain")
                 or (
                     layer == "application"
                     and (
                         name.startswith(
-                            f"lastbridge.features.{feature}.application"
+                            f"lbbridge.features.{feature}.application"
                         )
                         or root == "anyio"
                     )
@@ -84,21 +84,21 @@ def violations(module, source):
             if not allowed:
                 problems.append(name)
         browser = ".adapters.browser" in module or module.startswith(
-            "lastbridge.transport.browser."
+            "lbbridge.transport.browser."
         )
         subsonic = ".adapters.subsonic" in module or module.startswith(
-            "lastbridge.transport.subsonic."
+            "lbbridge.transport.subsonic."
         )
         if browser and (
             ".adapters.subsonic" in name
-            or name.startswith("lastbridge.transport.subsonic.")
-            or name == "lastbridge.subsonic"
+            or name.startswith("lbbridge.transport.subsonic.")
+            or name == "lbbridge.subsonic"
         ):
             problems.append(name)
         if subsonic and (
             ".adapters.browser" in name
-            or name.startswith("lastbridge.transport.browser.")
-            or name == "lastbridge.web"
+            or name.startswith("lbbridge.transport.browser.")
+            or name == "lbbridge.web"
         ):
             problems.append(name)
     if layer in ("domain", "application"):
@@ -116,7 +116,7 @@ def violations(module, source):
 def test_feature_dependency_direction(feature):
     errors = []
     for path in (SOURCE / "features" / feature).rglob("*.py"):
-        module = "lastbridge." + ".".join(
+        module = "lbbridge." + ".".join(
             path.relative_to(SOURCE).with_suffix("").parts
         )
         errors.extend(
@@ -134,27 +134,27 @@ def test_feature_dependency_direction(feature):
         ("application", "import subprocess"),
         (
             "adapters.sqlite",
-            "from lastbridge.features.accounts.adapters.sqlite "
+            "from lbbridge.features.accounts.adapters.sqlite "
             "import repository",
         ),
         (
             "adapters.browser",
-            "from lastbridge.features.accounts.application import service",
+            "from lbbridge.features.accounts.application import service",
         ),
         (
             "domain",
-            "from lastbridge.providers.listenbrainz import client",
+            "from lbbridge.providers.listenbrainz import client",
         ),
         (
             "application",
-            "from lastbridge.features.playlists.application import service",
+            "from lbbridge.features.playlists.application import service",
         ),
         ("application", "from ..adapters.sqlite import repository"),
-        ("application", "from lastbridge.accounts import Accounts"),
+        ("application", "from lbbridge.accounts import Accounts"),
         (
             "application",
             "def helper():\n"
-            "    from lastbridge.features.catalog.application import service",
+            "    from lbbridge.features.catalog.application import service",
         ),
         ("application", 'query = "SELECT * FROM users"'),
         (
@@ -163,24 +163,24 @@ def test_feature_dependency_direction(feature):
         ),
         (
             "adapters.subsonic",
-            "from lastbridge.transport.browser.dependencies import COOKIE",
+            "from lbbridge.transport.browser.dependencies import COOKIE",
         ),
         (
             "adapters.browser",
-            "from lastbridge.transport.subsonic.parameters import required",
+            "from lbbridge.transport.subsonic.parameters import required",
         ),
     ],
 )
 def test_guard_rejects_boundary_violations(layer, source):
-    assert violations(f"lastbridge.features.library.{layer}.example", source)
+    assert violations(f"lbbridge.features.library.{layer}.example", source)
 
 
 def test_platform_does_not_import_features_or_http():
     for path in (SOURCE / "platform").rglob("*.py"):
         tree = ast.parse(path.read_text())
-        for name in imports("lastbridge.platform.example", tree):
+        for name in imports("lbbridge.platform.example", tree):
             assert not name.startswith(
-                ("lastbridge.features.", "fastapi", "starlette")
+                ("lbbridge.features.", "fastapi", "starlette")
             )
 
 
@@ -197,7 +197,7 @@ def test_test_support_has_no_test_module_dependencies():
 @pytest.mark.parametrize("transport", ["browser", "subsonic"])
 def test_transport_adapters_do_not_import_each_other(transport):
     for path in (SOURCE / "transport" / transport).rglob("*.py"):
-        module = "lastbridge." + ".".join(
+        module = "lbbridge." + ".".join(
             path.relative_to(SOURCE).with_suffix("").parts
         )
         assert not violations(module, path.read_text())
@@ -206,10 +206,10 @@ def test_transport_adapters_do_not_import_each_other(transport):
 def test_shared_rules_do_not_depend_on_infrastructure():
     for path in (SOURCE / "shared").rglob("*.py"):
         for name in imports(
-            "lastbridge.shared.example", ast.parse(path.read_text())
+            "lbbridge.shared.example", ast.parse(path.read_text())
         ):
             assert name.split(".")[0] in sys.stdlib_module_names or (
-                name.startswith("lastbridge.shared.")
+                name.startswith("lbbridge.shared.")
             ), f"{path}: {name}"
 
 
@@ -235,13 +235,13 @@ def test_runtime_imports_resolve_without_legacy_feature_facades():
         "lyrics_schema",
     }
     for path in SOURCE.rglob("*.py"):
-        module = "lastbridge." + ".".join(
+        module = "lbbridge." + ".".join(
             path.relative_to(SOURCE).with_suffix("").parts
         )
         for name in imports(module, ast.parse(path.read_text())):
             parts = name.split(".")
             assert not (
-                parts[0] == "lastbridge"
+                parts[0] == "lbbridge"
                 and len(parts) > 1
                 and parts[1] in legacy
             ), f"{path}: obsolete import {name}"

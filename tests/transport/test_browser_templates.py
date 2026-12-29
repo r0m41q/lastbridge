@@ -4,7 +4,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from lastbridge.transport.browser.rendering import Page, document, environment
+from lbbridge.transport.browser.rendering import Page, document, environment
 
 USER = {"username": "listener", "link_status": "linked", "admin": False}
 

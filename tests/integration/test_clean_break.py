@@ -12,10 +12,11 @@ from support.catalog import SONG, body, get, search
 from support.listenbrainz import FakeListenBrainz
 from support.sync import deliver, import_steps, loves, report, tokens, uid
 
-from lastbridge.config import Settings
-from lastbridge.platform.migrations import migrate
-from lastbridge.providers.metabrainz.oauth import Malformed, username
-from lastbridge.shared.recordings import recording_key
+from lbbridge.config import Settings
+from lbbridge.platform.migrations import migrate
+from lbbridge.providers.metabrainz.oauth import Malformed, username
+from lbbridge.shared.identity import DATABASE_FILE, ID_PREFIX
+from lbbridge.shared.recordings import recording_key
 
 RETIRED = "Last.fm was retired; not sent."
 # The account names stored before the upgrade, as typed and as rows had them.
@@ -47,7 +48,7 @@ def owned(database, table, user_id):
 
 
 def dump(settings):
-    connection = sqlite3.connect(settings.data_dir / "lastbridge.sqlite3")
+    connection = sqlite3.connect(settings.data_dir / DATABASE_FILE)
     try:
         return "\n".join(connection.iterdump())
     finally:
@@ -435,7 +436,7 @@ def test_old_mix_and_last_fm_import_are_gone(upgraded):
     old_id = (
         "p"
         + uuid5(
-            NAMESPACE_URL, f"lastbridge:mix:{before['admin']}:discover"
+            NAMESPACE_URL, f"{ID_PREFIX}mix:{before['admin']}:discover"
         ).hex
     )
     unknown = body(get(service, "getPlaylist", id="p" + "0" * 32))["error"]

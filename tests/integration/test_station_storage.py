@@ -3,13 +3,13 @@ from support.imports import accept, user
 from support.library import run
 from support.stations import STATION
 
-from lastbridge.features.playlists.adapters.sqlite.imports import (
+from lbbridge.features.playlists.adapters.sqlite.imports import (
     ImportRepository,
 )
-from lastbridge.features.radio.adapters.sqlite.stations import (
+from lbbridge.features.radio.adapters.sqlite.stations import (
     StationRepository,
 )
-from lastbridge.features.radio.application.stations import Stations
+from lbbridge.features.radio.application.stations import Stations
 
 
 def test_version_sixteen_upgrade_and_station_chart_restart(imported_service):

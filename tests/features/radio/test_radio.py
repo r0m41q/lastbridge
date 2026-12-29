@@ -17,9 +17,9 @@ from support.radio import (
 )
 from support.sync import rows, run, uid
 
-import lastbridge.features.radio.application.service as radio_module
-from lastbridge.features.catalog.adapters.youtube.worker import execute
-from lastbridge.shared.errors import CatalogError
+import lbbridge.features.radio.application.service as radio_module
+from lbbridge.features.catalog.adapters.youtube.worker import execute
+from lbbridge.shared.errors import CatalogError
 
 
 def test_song_radio_filters_duplicates_unavailable_and_seed(radio_service):

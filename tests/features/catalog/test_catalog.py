@@ -19,15 +19,15 @@ from support.catalog import (
 )
 from support.search import PagedSearchProvider, settle
 
-from lastbridge.features.catalog.adapters.youtube.provider import (
+from lbbridge.features.catalog.adapters.youtube.provider import (
     MetadataProvider,
 )
-from lastbridge.features.catalog.domain.documents import (
+from lbbridge.features.catalog.domain.documents import (
     artwork_url,
     identity,
     image_url,
 )
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 
 def test_public_extensions_only_advertise_implemented_features(

@@ -1,10 +1,10 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.radio.adapters.catalog import RadioCatalog
-from lastbridge.features.radio.adapters.sqlite.repository import (
+from lbbridge.features.radio.adapters.catalog import RadioCatalog
+from lbbridge.features.radio.adapters.sqlite.repository import (
     RadioRepository,
 )
-from lastbridge.features.radio.application.service import Radio as RadioService
+from lbbridge.features.radio.application.service import Radio as RadioService
 
 
 def make_radio(accounts, catalog, library, listens, auth):

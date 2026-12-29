@@ -7,7 +7,7 @@ from support.build_catalog import make_catalog
 from support.catalog import body, get
 from support.search import GatedSearchProvider, settle, wait_until
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 
 def test_gated_provider_bounds_and_records_lookups():

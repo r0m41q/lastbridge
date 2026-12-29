@@ -7,17 +7,17 @@ import pytest
 from support.audio import youtube_http_error
 from yt_dlp.utils import DownloadError
 
-from lastbridge.features.playback.adapters.youtube import worker
-from lastbridge.features.playback.adapters.youtube.diagnostics import (
+from lbbridge.features.playback.adapters.youtube import worker
+from lbbridge.features.playback.adapters.youtube.diagnostics import (
     DiagnosticLogger,
     failure_detail,
     failure_reason,
     safe_diagnostics,
 )
-from lastbridge.features.playback.adapters.youtube.provider import (
+from lbbridge.features.playback.adapters.youtube.provider import (
     AudioProvider,
 )
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 
 
 @pytest.mark.parametrize(

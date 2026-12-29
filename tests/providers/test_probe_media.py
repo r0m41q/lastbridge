@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lastbridge.providers.youtube_worker import sample_audio
+from lbbridge.providers.youtube_worker import sample_audio
 
 
 @pytest.mark.skipif(
@@ -54,7 +54,7 @@ def test_real_sample_remux_probe_and_decode(tmp_path: Path) -> None:
                 {
                     "ext": "m4a",
                     "url": f"http://127.0.0.1:{server.server_port}/source.m4a",
-                    "http_headers": {"User-Agent": "Lastbridge test"},
+                    "http_headers": {"User-Agent": "lbbridge test"},
                 },
                 "abcdefghijk",
                 tmp_path / "sample",

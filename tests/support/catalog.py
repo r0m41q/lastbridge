@@ -3,8 +3,8 @@ import copy
 import pytest
 from fastapi.testclient import TestClient
 
-from lastbridge.config import Settings
-from lastbridge.shared.errors import CatalogError
+from lbbridge.config import Settings
+from lbbridge.shared.errors import CatalogError
 from support.application import make_app as create_app
 
 ARTIST = "UC_test_artist"

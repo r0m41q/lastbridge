@@ -2,8 +2,8 @@ import copy
 
 import pytest
 
-from lastbridge.shared.errors import CatalogError
-from lastbridge.transport.browser.dependencies import COOKIE
+from lbbridge.shared.errors import CatalogError
+from lbbridge.transport.browser.dependencies import COOKIE
 from support.catalog import SONG
 from support.library import run
 

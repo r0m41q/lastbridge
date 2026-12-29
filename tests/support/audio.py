@@ -3,7 +3,7 @@ import io
 from yt_dlp.networking.common import Response
 from yt_dlp.networking.exceptions import HTTPError
 
-from lastbridge.shared.errors import CatalogError
+from lbbridge.shared.errors import CatalogError
 from support.build_audio import make_audio
 
 SOURCE = "khnokW3Mw24"

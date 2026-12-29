@@ -1,15 +1,15 @@
 import base64
 import time
 
-from lastbridge.features.playback.adapters.filesystem.artwork import (
+from lbbridge.features.playback.adapters.filesystem.artwork import (
     AlbumCovers,
 )
-from lastbridge.features.playback.adapters.sqlite.repository import (
+from lbbridge.features.playback.adapters.sqlite.repository import (
     MediaFileRepository,
 )
-from lastbridge.features.playback.application.artwork import SavedArtwork
-from lastbridge.features.playback.domain.models import MediaFile
-from lastbridge.shared.errors import CatalogError
+from lbbridge.features.playback.application.artwork import SavedArtwork
+from lbbridge.features.playback.domain.models import MediaFile
+from lbbridge.shared.errors import CatalogError
 from support.audio import SOURCE
 from support.build_accounts import make_accounts
 

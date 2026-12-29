@@ -8,13 +8,13 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from lastbridge.providers.agent import USER_AGENT
-from lastbridge.providers.metabrainz.oauth import (
+from lbbridge.providers.agent import USER_AGENT
+from lbbridge.providers.metabrainz.oauth import (
     MetaBrainz,
     challenge,
     new_verifier,
 )
-from lastbridge.shared.listening import ListenError
+from lbbridge.shared.listening import ListenError
 
 CLIENT_ID = "test-client-id"
 SECRET = "test-client-secret-value"

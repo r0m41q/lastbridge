@@ -1,10 +1,10 @@
 """Explicit test composition using the production service and adapters."""
 
-from lastbridge.features.lyrics.adapters.lrclib.provider import Lrclib
-from lastbridge.features.lyrics.adapters.sqlite.repository import (
+from lbbridge.features.lyrics.adapters.lrclib.provider import Lrclib
+from lbbridge.features.lyrics.adapters.sqlite.repository import (
     LyricsRepository,
 )
-from lastbridge.features.lyrics.application.service import (
+from lbbridge.features.lyrics.application.service import (
     Lyrics as LyricsService,
 )
 
