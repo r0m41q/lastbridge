@@ -167,8 +167,6 @@ def test_new_listenbrainz_user_has_no_jams(fake_listenbrainz):
 def sample(**changes):
     return TasteSample(
         **{
-            "saved": [],
-            "recent": [],
             "loved": [],
             "known": set(),
             "removed": set(),

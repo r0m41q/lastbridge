@@ -16,7 +16,7 @@ from support.clock import FakeTime
 from support.listenbrainz import FakeListenBrainz
 
 START = 1_000_000.0
-NOTHING_KNOWN = TasteSample([], [], [], set(), set(), set())
+NOTHING_KNOWN = TasteSample([], set(), set(), set())
 
 
 def song_id(artist, title):

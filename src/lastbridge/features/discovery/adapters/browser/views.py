@@ -1,11 +1,5 @@
+from lastbridge.features.discovery.domain.policy import POLICIES
 from lastbridge.shared.dates import date
-
-DESCRIPTIONS = (
-    ("comfort", "Favourites and top tracks."),
-    ("discover", "Last.fm track and artist recommendations."),
-    ("again", "Recently played tracks."),
-    ("loved", "Imported Last.fm loved tracks."),
-)
 
 
 def mixes_view(mixes, user):
@@ -16,11 +10,11 @@ def mixes_view(mixes, user):
             {
                 "kind": kind,
                 "description": description,
-                "name": item["name"],
+                "name": name,
                 "count": item["songCount"],
             }
-            for item, (kind, description) in zip(
-                items, DESCRIPTIONS, strict=True
+            for item, (kind, (name, description)) in zip(
+                items, POLICIES.items(), strict=True
             )
         ],
         "status": status,

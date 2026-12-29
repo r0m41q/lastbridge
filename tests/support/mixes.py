@@ -1,8 +1,12 @@
 import copy
+import time
+from types import SimpleNamespace
 
 import pytest
 
+import lastbridge.features.discovery.adapters.sqlite.repository as mix_store
 from support.catalog import SONG, body, get
+from support.mix_offer import Offer
 from support.sync import run, uid
 
 
@@ -19,23 +23,34 @@ def pair(index):
 
 
 @pytest.fixture
-def mix_service(sync_service, monkeypatch):
-    service = sync_service
-    app = service[1]
-    for name in ("admin", "alice"):
-        app.state.services.mixes.linked(uid(service, name))
-    calls = []
+def mix_clock(monkeypatch):
+    """The wall clock the mix store reads; add seconds to clock[0]."""
+    clock = [time.time()]
+    monkeypatch.setattr(
+        mix_store, "time", SimpleNamespace(time=lambda: clock[0])
+    )
+    return clock
 
-    async def taste(client, method, **params):
-        calls.append((method, params))
-        return {
-            "user.getTopTracks": [pair(1)],
-            "user.getTopArtists": [("Test Artist", "Test Artist")],
-            "user.getRecentTracks": [pair(2), pair(2)],
-            "track.getSimilar": [pair(1), pair(3), pair(3), pair(4)],
-        }.get(method, [])
+
+@pytest.fixture
+def mix_service(sync_service, monkeypatch, fake_listenbrainz):
+    """admin and alice with mixes and unpaced lookups. ListenBrainz offers
+    nothing until the returned Offer scripts it, and song searches find
+    Track 1 to 8 by Test Artist."""
+    service = sync_service
+    mixes = service[1].state.services.mixes
+    mixes.filler.lookup_interval = 0
+    with service[1].state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET lastfm_name=NULL,lastfm_secret=NULL"
+        )
+    for name in ("admin", "alice"):
+        mixes.linked(uid(service, name))
+    original = service[2].fetch
 
     async def fetch(payload):
+        if payload.get("kinds") != ["songs"]:
+            return await original(payload)
         query = payload["query"]
         return {
             "songs": [
@@ -43,13 +58,26 @@ def mix_service(sync_service, monkeypatch):
             ]
         }
 
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", taste)
-    monkeypatch.setattr(app.state.services.catalog.provider, "fetch", fetch)
-    return service, calls
+    monkeypatch.setattr(service[2], "fetch", fetch)
+    return service, Offer(fake_listenbrainz)
+
+
+def step(service):
+    """One filler step: start a due refresh, then look up one song."""
+    return run(service, service[1].state.services.mixes.filler.step)
 
 
 def refresh(service):
-    assert run(service, service[1].state.services.mixes.refresh_one)
+    """Make every mix refresh due and run each to its end."""
+    services = service[1].state.services
+    with services.database.transaction() as connection:
+        connection.execute("UPDATE mixes SET next_attempt=0")
+
+    async def fill():
+        while await services.mixes.filler.step():
+            pass
+
+    run(service, fill)
 
 
 def playlists(service, **params):
@@ -58,8 +86,16 @@ def playlists(service, **params):
     ]
 
 
+def mix(service, name, **params):
+    return next(p for p in playlists(service, **params) if p["name"] == name)
+
+
 def tracks(service, name, **params):
-    item = next(p for p in playlists(service, **params) if p["name"] == name)
+    item = mix(service, name, **params)
     return body(get(service, "getPlaylist", id=item["id"], **params))[
         "playlist"
-    ]["entry"]
+    ].get("entry", [])
+
+
+def titles(service, name, **params):
+    return [song["title"] for song in tracks(service, name, **params)]

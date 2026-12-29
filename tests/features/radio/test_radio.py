@@ -103,7 +103,8 @@ def test_private_playlist_restart_and_same_seed_outage_fallback(
     response = get(service, "getPlaylist", id=playlist["id"])
     assert body(response)["playlist"]["entry"] == songs
     assert (
-        len(body(get(service, "getPlaylists"))["playlists"]["playlist"]) == 5
+        len(body(get(service, "getPlaylists"))["playlists"]["playlist"])
+        == 9  # eight mixes and radio
     )
     assert (
         body(

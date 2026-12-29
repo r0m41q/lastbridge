@@ -13,12 +13,10 @@ from lastbridge.features.discovery.application.ports import (
     ListenProvider,
 )
 from lastbridge.features.discovery.domain.models import Known, TasteSample
-from lastbridge.features.discovery.domain.policy import key, unique
+from lastbridge.features.discovery.domain.policy import JAMS, key, unique
 from lastbridge.shared.listening import ListenError
 from lastbridge.shared.recordings import normalize
 
-# ListenBrainz's names for its playlist types are also the mix kinds.
-JAMS = ("daily-jams", "weekly-jams", "weekly-exploration")
 TOP_ARTISTS = 3
 SIMILAR_USERS = 3
 # The less popular half of each artist's songs; 100 is the most popular.

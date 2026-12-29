@@ -1,79 +1,221 @@
 import asyncio
+import re
 import time
+from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import fromstring
 
-import httpx
-import pytest
 from support.accounts import csrf, drop_playlist_tables, login
 from support.build_accounts import make_accounts
 from support.build_mixes import make_mixes
 from support.catalog import body, get
 from support.mixes import (
+    mix,
     pair,
     playlists,
     refresh,
     source,
+    step,
+    titles,
     tracks,
 )
 from support.sync import rows, run, uid
 
-import lastbridge.features.discovery.application.builder as mix_builder
-import lastbridge.features.discovery.application.service as mix_module
-from lastbridge.providers.lastfm.client import Lastfm
-from lastbridge.shared.errors import CatalogError
-from lastbridge.shared.lastfm import LastfmRequestError
+from lastbridge.shared.listening import ListenError
 from lastbridge.shared.recordings import recording_key
 
+NAMES = [
+    "Daily Jams",
+    "Weekly Jams",
+    "Weekly Exploration",
+    "Recommended for You",
+    "Similar Artists Radio",
+    "From Listeners Like You",
+    "Fresh Releases",
+    "Loved Tracks",
+]
+KINDS = [
+    "daily-jams",
+    "weekly-jams",
+    "weekly-exploration",
+    "recommended",
+    "similar-artists",
+    "similar-listeners",
+    "fresh-releases",
+    "loved",
+]
 
-def test_private_stable_playlists_policies_and_no_audio_saves(mix_service):
-    service, calls = mix_service
-    before = playlists(service)
-    assert [p["name"] for p in before] == [
-        "Comfort",
-        "Discover",
-        "Listen Again",
-        "Loved Tracks",
-    ]
-    assert all(p["songCount"] == 0 and p["public"] is False for p in before)
+
+def played(service, song):
+    get(
+        service,
+        "scrobble",
+        id=song["id"],
+        time=int((time.time() - 180) * 1000),
+    )
+
+
+def status(service, name="admin"):
+    return service[1].state.services.mixes.status(uid(service, name))
+
+
+def test_linked_user_has_eight_read_only_mixes(mix_service):
+    service, _ = mix_service
+    listed = playlists(service)
+    assert [p["name"] for p in listed] == NAMES
+    user_id = uid(service)
+    for item, kind in zip(listed, KINDS, strict=True):
+        identity = uuid5(NAMESPACE_URL, f"lastbridge:mix:{user_id}:{kind}")
+        assert item["id"] == "p" + identity.hex
+        assert item["owner"] == "admin" and item["songCount"] == 0
+        assert item["public"] is False and item["readonly"] is True
+        # Each description says where its songs come from.
+        assert "ListenBrainz" in item["comment"]
+        assert item["comment"].endswith("Server-managed; read only.")
+
+
+def test_newer_jams_replace_the_songs_under_the_same_id(mix_service):
+    service, offer = mix_service
+    services = service[1].state.services
+    offer.jams("weekly-jams", [pair(2), pair(1)])
     refresh(service)
-    assert [s["title"] for s in tracks(service, "Comfort")] == ["Track 1"]
-    assert [s["title"] for s in tracks(service, "Listen Again")] == ["Track 2"]
-    assert [s["title"] for s in tracks(service, "Discover")] == [
-        "Track 3",
-        "Track 4",
+    assert titles(service, "Weekly Jams") == ["Track 2", "Track 1"]
+    saved = mix(service, "Weekly Jams")["id"]
+    offer.jams("weekly-jams", [pair(3), pair(1), pair(4)])
+    refresh(service)
+    entries = body(get(service, "getPlaylist", id=saved))["playlist"]["entry"]
+    assert [s["title"] for s in entries] == ["Track 3", "Track 1", "Track 4"]
+    # A restart serves the same playlists.
+    restarted = make_accounts(services.database.path.parent)
+    mixes = make_mixes(
+        restarted,
+        services.catalog,
+        services.library,
+        services.mixes.filler.listens,
+        services.listen_auth,
+    )
+    assert mixes.playlists(restarted.user("admin")) == playlists(service)
+
+
+def test_empty_jams_say_listenbrainz_needs_more_history(mix_service):
+    service, offer = mix_service
+    refresh(service)
+    daily = mix(service, "Daily Jams")
+    assert daily["songCount"] == 0 and tracks(service, "Daily Jams") == []
+    assert "enough of your listening history" in daily["comment"]
+    assert "history" not in mix(service, "Recommended for You")["comment"]
+    offer.jams("daily-jams", [pair(1)])
+    refresh(service)
+    assert "history" not in mix(service, "Daily Jams")["comment"]
+    weekly = mix(service, "Weekly Jams")
+    assert "enough of your listening history" in weekly["comment"]
+    # A playlist whose songs cannot be found is another matter.
+    offer.jams("weekly-jams", [("Test Artist", "Nowhere")])
+    refresh(service)
+    weekly = mix(service, "Weekly Jams")
+    assert weekly["songCount"] == 0 and "history" not in weekly["comment"]
+
+
+def test_each_discovery_mix_takes_new_songs_from_its_source(mix_service):
+    service, offer = mix_service
+    services = service[1].state.services
+    # Track 5 was played here; Track 6 is in the ListenBrainz all-time top.
+    played(service, services.catalog.song(source(5)))
+    offer.heard = [pair(6)]
+    offer.recommended([pair(5), pair(1), pair(6)])
+    offer.similar_artists([pair(6), pair(2), pair(5)])
+    offer.similar_listeners([pair(5), pair(3)])
+    offer.releases([("Daft Punk & friends", "RAM")])
+    refresh(service)
+    assert titles(service, "Recommended for You") == ["Track 1"]
+    assert titles(service, "Similar Artists Radio") == ["Track 2"]
+    assert titles(service, "From Listeners Like You") == ["Track 3"]
+    assert titles(service, "Fresh Releases") == [
+        "Instant Crush <studio>",
+        "Other",
     ]
-    assert [p["id"] for p in before] == [p["id"] for p in playlists(service)]
+    assert titles(service, "Daily Jams") == []
     assert not rows(service, "save_jobs") and not rows(service, "favorites")
+
+
+def test_loves_removals_and_plays_change_the_mixes_at_once(mix_service):
+    service, offer = mix_service
+    services = service[1].state.services
+    song = services.catalog.song(source(3))
+    get(service, "star", id=song["id"])
+    with services.database.transaction() as connection:
+        connection.execute(
+            "INSERT INTO "
+            "loved_items(user_id,target,recording_key,artist,title,state,"
+            "song_id) VALUES(?,?,?,?,?,'matched',?)",
+            (
+                uid(service),
+                "admin-lb",
+                recording_key(*pair(3)),
+                *pair(3),
+                song["id"],
+            ),
+        )
+    offer.recommended([pair(3), pair(4)])
+    offer.jams("daily-jams", [pair(3), pair(1)])
+    refresh(service)
+    assert titles(service, "Loved Tracks") == ["Track 3"]
+    # A loved song is known to discovery mixes, not to jams.
+    assert titles(service, "Recommended for You") == ["Track 4"]
+    assert titles(service, "Daily Jams") == ["Track 3", "Track 1"]
+    get(service, "unstar", id=song["id"])
+    assert titles(service, "Loved Tracks") == []
+    assert titles(service, "Daily Jams") == ["Track 1"]
+    get(service, "star", id=song["id"])
+    assert titles(service, "Loved Tracks") == ["Track 3"]
+    played(service, services.catalog.song(source(4)))
+    assert titles(service, "Recommended for You") == []
+
+
+def test_removed_songs_leave_every_mix(mix_service):
+    service, offer = mix_service
+    services = service[1].state.services
+    offer.jams("daily-jams", [pair(1), pair(2), pair(3)])
+    refresh(service)
+    song = services.catalog.song(source(1))
+    with services.database.transaction() as connection:
+        # A removed favorite names the song, a removed love the recording.
+        connection.execute(
+            "INSERT INTO favorite_removals(user_id,item_id) VALUES(?,?)",
+            (uid(service), song["id"]),
+        )
+        connection.execute(
+            "INSERT INTO love_removals(user_id,recording_key) VALUES(?,?)",
+            (uid(service), recording_key(*pair(2))),
+        )
+    assert titles(service, "Daily Jams") == ["Track 3"]
+
+
+def test_mixes_are_private_to_their_user(mix_service):
+    service, offer = mix_service
+    offer.jams("daily-jams", [pair(1)], name="admin-lb")
+    refresh(service)
+    mine = playlists(service)
     alice = playlists(service, apiKey=service[3]["alice"])
+    assert titles(service, "Daily Jams") == ["Track 1"]
     assert all(p["songCount"] == 0 for p in alice)
-    assert not set(p["id"] for p in before) & set(p["id"] for p in alice)
-    assert (
-        body(
-            get(
-                service,
-                "getPlaylist",
-                id=before[0]["id"],
-                apiKey=service[3]["alice"],
-            )
-        )["error"]["code"]
-        == 70
+    assert not {p["id"] for p in mine} & {p["id"] for p in alice}
+    foreign = get(
+        service,
+        "getPlaylist",
+        id=mine[0]["id"],
+        apiKey=service[3]["alice"],
     )
-    assert (
-        body(get(service, "getPlaylists", username="alice"))["error"]["code"]
-        == 50
-    )
-    assert all("sk" not in params for _, params in calls)
-    assert (
-        run(service, service[1].state.services.mixes.refresh_one) is not False
-    )  # Alice is still due.
+    assert body(foreign)["error"]["code"] == 70
+    other = get(service, "getPlaylists", username="alice")
+    assert body(other)["error"]["code"] == 50
 
 
 def test_json_form_xml_metadata_and_read_only(mix_service):
-    service, _ = mix_service
+    service, offer = mix_service
+    offer.jams("daily-jams", [pair(1), pair(2)])
     refresh(service)
-    item = playlists(service)[1]
-    client = service[0]
-    response = client.post(
+    item = mix(service, "Daily Jams")
+    response = service[0].post(
         "/rest/getPlaylist.view",
         data={
             "apiKey": service[3]["admin"],
@@ -94,136 +236,123 @@ def test_json_form_xml_metadata_and_read_only(mix_service):
         s.attrib["contentType"] == "application/octet-stream" for s in entries
     )
     for method in ("createPlaylist", "updatePlaylist", "deletePlaylist"):
-        assert (
-            body(
-                get(
-                    service,
-                    method,
-                    **{
-                        "id"
-                        if method == "deletePlaylist"
-                        else "playlistId": item["id"]
-                    },
-                )
-            )["error"]["code"]
-            == 50
-        )
+        key = "id" if method == "deletePlaylist" else "playlistId"
+        response = get(service, method, **{key: item["id"]})
+        assert body(response)["error"]["code"] == 50
     assert body(get(service, "getPlaylist"))["error"]["code"] == 10
 
 
-def test_outage_keeps_snapshot_and_private_profile_after_restart(
+def test_filling_mix_moves_its_changed_date(mix_service, mix_clock):
+    service, offer = mix_service
+    missing = ("Test Artist", "Nowhere")
+    offer.jams("daily-jams", [pair(1), missing, pair(2)], name="admin-lb")
+    before = mix(service, "Daily Jams")["changed"]
+    mix_clock[0] += 3600
+    step(service)
+    first = mix(service, "Daily Jams")
+    assert first["songCount"] == 1 and first["changed"] > before
+    # A client can trust the date: nothing new, so it does not move.
+    mix_clock[0] += 3600
+    step(service)
+    assert mix(service, "Daily Jams")["changed"] == first["changed"]
+    assert mix(service, "Weekly Jams")["changed"] == before
+
+
+def test_unavailable_and_ambiguous_songs_are_left_out(
     mix_service, monkeypatch
 ):
-    service, _ = mix_service
+    service, offer = mix_service
+    original = service[2].fetch
+
+    async def fetch(payload):
+        rows = await original(payload)
+        if payload.get("query") == " ".join(pair(3)):
+            rows["songs"] += [
+                source(5, "Track 3 (Live)"),
+                source(6, "Track 3"),
+            ]
+        if payload.get("query") == " ".join(pair(4)):
+            rows["songs"][0]["isAvailable"] = False
+        return rows
+
+    monkeypatch.setattr(service[2], "fetch", fetch)
+    offer.jams("daily-jams", [pair(3), pair(4), pair(1)])
     refresh(service)
-    app = service[1]
-    initial = tracks(service, "Discover")
-    saved = app.state.services.mixes.status(uid(service))
+    assert titles(service, "Daily Jams") == ["Track 1"]
 
-    async def fail(*args, **kwargs):
-        raise LastfmRequestError("pending", "secret provider body")
 
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", fail)
-    with app.state.services.database.transaction() as connection:
+def test_listenbrainz_outage_keeps_the_mixes(
+    mix_service, fake_listenbrainz, caplog
+):
+    service, offer = mix_service
+    offer.jams("daily-jams", [pair(1)])
+    refresh(service)
+    saved, listed = status(service), tracks(service, "Daily Jams")
+    for method in ("created_for", "top_recordings"):
+        fake_listenbrainz.default(method, ListenError("pending"))
+    refresh(service)
+    after = status(service)
+    assert after["snapshot"] == saved["snapshot"]
+    assert after["profile"] == saved["profile"]
+    assert after["next_attempt"] > time.time() + 290 and after["error"]
+    assert tracks(service, "Daily Jams") == listed
+    assert "admin-access" not in caplog.text
+
+
+def test_relink_user_keeps_their_last_mixes_without_refreshes(
+    mix_service, fake_listenbrainz
+):
+    service, offer = mix_service
+    offer.jams("daily-jams", [pair(1)])
+    refresh(service)
+    listed = tracks(service, "Daily Jams")
+
+    def reads():
+        calls = fake_listenbrainz.methods("created_for")
+        return [c.args for c in calls].count(("admin-lb",))
+
+    before = reads()
+    service[1].state.services.accounts.mark_relink(uid(service))
+    refresh(service)
+    assert reads() == before
+    assert tracks(service, "Daily Jams") == listed
+
+
+def test_linking_another_account_starts_the_mixes_afresh(mix_service):
+    service, offer = mix_service
+    services = service[1].state.services
+    offer.jams("daily-jams", [pair(1), pair(2)], name="admin-lb")
+    offer.jams("daily-jams", [pair(3)], name="New-LB")
+    step(service)
+    assert titles(service, "Daily Jams") == ["Track 1"]
+    listed = [p["id"] for p in playlists(service)]
+    with services.database.transaction() as connection:
         connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
+            "UPDATE users SET listenbrainz_name='New-LB' WHERE id=?",
+            (uid(service),),
         )
+    assert status(service) is None
+    services.mixes.linked(uid(service))
+    assert all(p["songCount"] == 0 for p in playlists(service))
     refresh(service)
-    status = app.state.services.mixes.status(uid(service))
-    assert (
-        status["snapshot"] == saved["snapshot"]
-        and status["profile"] == saved["profile"]
-    )
-    assert status["next_attempt"] > time.time() + 290
-    assert "secret" not in status["error"]
-    assert tracks(service, "Discover") == initial
-    restarted = make_accounts(app.state.services.database.path.parent)
-    mixes = make_mixes(
-        restarted,
-        app.state.services.catalog,
-        app.state.services.library,
-        app.state.services.lastfm,
-        app.state.services.http_client,
-    )
-    assert mixes.playlists(restarted.user("admin")) == playlists(service)
+    # Nothing of the old account's running refresh remains.
+    assert titles(service, "Daily Jams") == ["Track 3"]
+    assert status(service)["target"] == "new-lb"
+    assert [p["id"] for p in playlists(service)] == listed
 
 
-def test_empty_profile_chart_fallback_never_fakes_history(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-
-    async def empty(client, method, **params):
-        return [pair(3)] if method == "chart.getTopTracks" else []
-
-    monkeypatch.setattr(service[1].state.services.lastfm, "taste_rows", empty)
-    refresh(service)
-    assert [s["title"] for s in tracks(service, "Discover")] == ["Track 3"]
-    assert tracks(service, "Comfort") == tracks(service, "Listen Again") == []
-
-
-def test_top_artists_without_tracks_supply_discovery_seeds(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-
-    async def empty(client, method, **params):
-        if method == "user.getTopArtists":
-            return [("Test Artist", "Test Artist")]
-        if method == "artist.getTopTracks":
-            return [pair(3)]
-        return []
-
-    monkeypatch.setattr(service[1].state.services.lastfm, "taste_rows", empty)
-    refresh(service)
-    assert [s["title"] for s in tracks(service, "Discover")] == ["Track 3"]
-
-
-def test_live_loves_local_removals_and_newly_heard_discovery(mix_service):
-    service, _ = mix_service
-    app = service[1]
-    song = app.state.services.catalog.song(source(3))
-    get(service, "star", id=song["id"])
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "INSERT INTO "
-            "loved_items(user_id,target,recording_key,artist,title,state,"
-            "song_id) VALUES(?,?,?,?,?,'matched',?)",
-            (
-                uid(service),
-                "admin-fm",
-                recording_key(*pair(3)),
-                *pair(3),
-                song["id"],
-            ),
-        )
-    refresh(service)
-    assert [s["title"] for s in tracks(service, "Loved Tracks")] == ["Track 3"]
-    assert "Track 3" not in [s["title"] for s in tracks(service, "Discover")]
-    get(service, "unstar", id=song["id"])
-    assert tracks(service, "Loved Tracks") == []
-    get(service, "star", id=song["id"])
-    assert [s["title"] for s in tracks(service, "Loved Tracks")] == ["Track 3"]
-    get(service, "unstar", id=song["id"])
-    assert tracks(service, "Loved Tracks") == []
-    another = app.state.services.catalog.song(source(4))
-    get(
-        service,
-        "scrobble",
-        id=another["id"],
-        time=int((time.time() - 180) * 1000),
-    )
-    assert "Track 4" not in [s["title"] for s in tracks(service, "Discover")]
-
-
-def test_browser_refresh_csrf_private_status_and_cooldown(mix_service):
+def test_browser_page_shows_the_mixes_and_refreshes_with_csrf(mix_service):
     service, _ = mix_service
     client, app = service[:2]
     assert client.get("/mixes", follow_redirects=False).status_code == 303
     login(client)
     view = client.get("/mixes")
-    assert view.status_code == 200 and "Comfort" in view.text
-    assert "admin-session" not in view.text and "alice-fm" not in view.text
+    assert view.status_code == 200
+    cards = re.findall(
+        r'mix-art ([a-z-]+)".*?<strong>(.*?)</strong>', view.text, re.S
+    )
+    assert cards == list(zip(KINDS, NAMES, strict=True))
+    assert "Last.fm" not in view.text and "alice-lb" not in view.text
     assert (
         client.post("/mixes/refresh", data={"csrf": "bad"}).status_code == 403
     )
@@ -245,70 +374,11 @@ def test_browser_refresh_csrf_private_status_and_cooldown(mix_service):
         client.post("/mixes/refresh", data={"csrf": csrf(view)}).status_code
         == 409
     )
-    assert (
-        app.state.services.mixes.status(uid(service, "alice"))["requested"]
-        == 0
-    )
-
-
-def test_changed_link_discards_inflight_results_and_old_target_content(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-    app = service[1]
-    refresh(service)
-    old = playlists(service)
-    original = app.state.services.lastfm.taste_rows
-    changed = False
-
-    async def change(client, method, **params):
-        nonlocal changed
-        if not changed:
-            changed = True
-            with app.state.services.database.transaction() as connection:
-                connection.execute(
-                    "UPDATE users SET lastfm_name='new-name' WHERE id=?",
-                    (uid(service),),
-                )
-            assert app.state.services.mixes.status(uid(service)) is None
-            app.state.services.mixes.linked(uid(service))
-        return await original(client, method, **params)
-
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", change)
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
-        )
-    refresh(service)
-    status = app.state.services.mixes.status(uid(service))
-    assert status["target"] == "new-name" and status["snapshot"] == "{}"
-    assert not status["running"]
-    assert all(p["songCount"] == 0 for p in playlists(service))
-    assert [p["id"] for p in old] == [p["id"] for p in playlists(service)]
-
-
-def test_unavailable_ambiguous_duplicate_versions_filtered(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-    app = service[1]
-    original = app.state.services.catalog.provider.fetch
-
-    async def fetch(payload):
-        rows = await original(payload)
-        if payload["query"] == " ".join(pair(3)):
-            rows["songs"] += [
-                source(5, "Track 3 (Live)"),
-                source(6, "Track 3"),
-            ]
-        if payload["query"] == " ".join(pair(4)):
-            rows["songs"][0]["isAvailable"] = False
-        return rows
-
-    monkeypatch.setattr(app.state.services.catalog.provider, "fetch", fetch)
-    refresh(service)
-    assert tracks(service, "Discover") == []
-    assert len(tracks(service, "Comfort")) == 1
+    assert status(service, "alice")["requested"] == 0
+    app.state.services.accounts.mark_relink(uid(service))
+    refused = client.post("/mixes/refresh", data={"csrf": csrf(view)})
+    assert refused.status_code == 403
+    assert "Link ListenBrainz first" in refused.text
 
 
 def test_v4_upgrade_preserves_sync_and_saved_state(mix_service):
@@ -316,12 +386,7 @@ def test_v4_upgrade_preserves_sync_and_saved_state(mix_service):
     app = service[1]
     song = app.state.services.catalog.song(source(1))
     get(service, "star", id=song["id"])
-    get(
-        service,
-        "scrobble",
-        id=song["id"],
-        time=int((time.time() - 180) * 1000),
-    )
+    played(service, song)
     before = {
         name: rows(service, name)
         for name in ("favorites", "save_jobs", "scrobbles", "love_imports")
@@ -347,278 +412,57 @@ def test_v4_upgrade_preserves_sync_and_saved_state(mix_service):
         )
 
 
-@pytest.mark.parametrize(
-    ("method", "root", "credit"),
-    [
-        ("user.getTopTracks", "toptracks", {"name": "OTOY"}),
-        ("user.getRecentTracks", "recenttracks", {"#text": "OTOY"}),
-        ("track.getSimilar", "similartracks", {"name": "OTOY"}),
-        ("chart.getTopTracks", "tracks", {"name": "OTOY"}),
-        ("artist.getTopTracks", "toptracks", {"name": "OTOY"}),
-    ],
-)
-def test_taste_adapter_json_shapes_and_no_session(method, root, credit):
-    async def scenario():
-        def handler(request):
-            assert (
-                "sk" not in request.url.params
-                and "api_sig" not in request.url.params
-            )
-            assert request.url.params["limit"] == "50"
-            assert request.url.params["method"] == method
-            return httpx.Response(
-                200,
-                json={root: {"track": {"artist": credit, "name": "Судоми"}}},
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as client:
-            assert await Lastfm("key", "secret").taste_rows(
-                client, method, user="test"
-            ) == [("OTOY", "Судоми")]
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "result",
-    [
-        [],
-        {"track": "bad"},
-        {"track": [{"name": "x", "artist": None}]},
-        {"track": [{}]},
-        {"track": [{}] * 52},
-    ],
-)
-def test_malformed_taste_data_is_safe_failure(result):
-    async def scenario():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(
-                lambda request: httpx.Response(200, json={"toptracks": result})
-            )
-        ) as client:
-            with pytest.raises(
-                LastfmRequestError, match="Invalid Last.fm taste"
-            ):
-                await Lastfm("key", "secret").taste_rows(
-                    client, "user.getTopTracks", user="test"
-                )
-
-    asyncio.run(scenario())
-
-
-def test_recent_now_playing_is_excluded_and_top_artist_parsed():
-    async def scenario():
-        def handler(request):
-            if request.url.params["method"] == "user.getTopArtists":
-                return httpx.Response(
-                    200, json={"topartists": {"artist": [{"name": "OTOY"}]}}
-                )
-            return httpx.Response(
-                200,
-                json={
-                    "recenttracks": {
-                        "track": [
-                            {
-                                "name": "Playing",
-                                "artist": {"#text": "Artist"},
-                                "@attr": {"nowplaying": "true"},
-                            },
-                            {"name": "Судоми", "artist": {"#text": "OTOY"}},
-                        ]
-                    }
-                },
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler)
-        ) as client:
-            lastfm = Lastfm("key", "secret")
-            assert await lastfm.taste_rows(
-                client, "user.getRecentTracks", user="test"
-            ) == [("OTOY", "Судоми")]
-            assert await lastfm.taste_rows(
-                client, "user.getTopArtists", user="test"
-            ) == [("OTOY", "OTOY")]
-
-    asyncio.run(scenario())
-
-
-def test_refresh_lookup_budget_track_caps_and_reuse(mix_service, monkeypatch):
-    service, _ = mix_service
-    app = service[1]
-    lookups = []
-
-    async def taste(client, method, **params):
-        return (
-            [pair(i) for i in range(1, 51)]
-            if method in ("user.getTopTracks", "track.getSimilar")
-            else []
-        )
-
-    async def match(artist, title):
-        lookups.append(title)
-        return app.state.services.catalog.song(source(int(title.split()[-1])))
-
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", taste)
-    monkeypatch.setattr(app.state.services.catalog, "match_loved", match)
-    # Lower the budget to prove a hard bound without slowing the test.
-    monkeypatch.setattr(mix_builder, "LOOKUPS", 4)
-    refresh(service)
-    assert len(lookups) == len(tracks(service, "Comfort")) == 4
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
-        )
-    refresh(service)
-    assert len(lookups) == 8 and len(tracks(service, "Comfort")) == 8
-    # Existing local metadata can fill a mix without provider resolution.
-    for i in range(1, 51):
-        song = app.state.services.catalog.song(source(i))
-        with app.state.services.database.transaction() as connection:
-            connection.execute(
-                "INSERT OR IGNORE INTO favorites VALUES(?,?,?)",
-                (uid(service), song["id"], "2026-10-29T00:00:00Z"),
-            )
-            connection.execute(
-                "INSERT OR IGNORE INTO favorite_tracks VALUES(?,?,?)",
-                (uid(service), song["id"], song["id"]),
-            )
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
-        )
-    refresh(service)
-    assert len(lookups) == 8 and len(tracks(service, "Comfort")) == 30
-
-
-def test_missing_seed_and_unavailable_recording_do_not_erase_other_results(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-    app = service[1]
-    original = app.state.services.lastfm.taste_rows
-
-    async def taste(client, method, **params):
-        if method == "track.getSimilar" and params["track"] == "Track 1":
-            raise LastfmRequestError("failed", "Not found", 6)
-        return await original(client, method, **params)
-
-    original_match = app.state.services.catalog.match_loved
-
-    async def match(artist, title):
-        if title == "Track 3":
-            raise CatalogError(70, "Unavailable")
-        return await original_match(artist, title)
-
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", taste)
-    monkeypatch.setattr(app.state.services.catalog, "match_loved", match)
-    refresh(service)
-    assert [s["title"] for s in tracks(service, "Discover")] == ["Track 4"]
-    assert len(tracks(service, "Comfort")) == 1
-
-
-def test_deadline_preserves_snapshot_and_releases_claim(
-    mix_service, monkeypatch
-):
-    service, _ = mix_service
-    app = service[1]
-    refresh(service)
-    old = app.state.services.mixes.status(uid(service))["snapshot"]
-
-    async def stalled(client, method, **params):
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(app.state.services.lastfm, "taste_rows", stalled)
-    monkeypatch.setattr(mix_module, "DEADLINE", 0.01)
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
-        )
-    refresh(service)
-    status = app.state.services.mixes.status(uid(service))
-    assert not status["running"] and status["snapshot"] == old
-    assert status["error"] and status["next_attempt"] > time.time()
-
-
 def test_interrupted_refresh_recovers_on_restart_without_losing_snapshot(
     mix_service,
 ):
-    service, _ = mix_service
-    app = service[1]
-    refresh(service)
-    old = app.state.services.mixes.status(uid(service))
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE mixes SET running=1 WHERE user_id=?", (uid(service),)
-        )
+    service, offer = mix_service
+    mixes = service[1].state.services.mixes
+    offer.jams("daily-jams", [pair(1), pair(2)], name="admin-lb")
+    step(service)
+    old = status(service)
+    assert old["running"] == 1
+    with service[1].state.services.database.transaction() as connection:
         connection.execute(
             "UPDATE mixes SET next_attempt=? WHERE user_id!=?",
             (time.time() + 86400, uid(service)),
         )
 
     async def restart():
-        await app.state.services.mixes.start()
-        status = app.state.services.mixes.status(uid(service))
-        assert status["snapshot"] == old["snapshot"]
-        assert status["profile"] == old["profile"]
-        assert not status["running"] and status["error"]
-        assert status["next_attempt"] > time.time() + 50
-        await app.state.services.mixes.close()
+        await mixes.start()
+        after = status(service)
+        assert after["snapshot"] == old["snapshot"]
+        assert after["profile"] == old["profile"]
+        assert not after["running"] and after["error"]
+        assert after["next_attempt"] > time.time() + 50
+        await mixes.close()
 
     run(service, restart)
 
 
 def test_actual_worker_wakes_and_generated_track_plays(mix_service):
-    service, _ = mix_service
-    client, app = service[:2]
-    with app.state.services.database.transaction() as connection:
+    service, offer = mix_service
+    mixes = service[1].state.services.mixes
+    offer.jams("daily-jams", [pair(1)])
+    with service[1].state.services.database.transaction() as connection:
         connection.execute(
             "UPDATE mixes SET next_attempt=?", (time.time() + 86400,)
         )
 
     async def scenario():
-        await app.state.services.mixes.start()
-        app.state.services.mixes.request(uid(service))
+        await mixes.start()
+        mixes.request(uid(service))
         for _ in range(400):
-            if app.state.services.mixes.status(uid(service))["updated"]:
+            if mixes.status(uid(service))["updated"]:
                 break
             await asyncio.sleep(0.01)
         else:
             raise AssertionError("Mix worker did not publish")
-        await app.state.services.mixes.close()
+        await mixes.close()
 
     run(service, scenario)
-    song = tracks(service, "Discover")[0]
+    song = tracks(service, "Daily Jams")[0]
     response = get(service, "stream", id=song["id"])
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("audio/")
     assert response.content
     assert not rows(service, "favorites") and not rows(service, "save_jobs")
-
-
-def test_relink_same_target_keeps_snapshot_and_revocation_keeps_playlists(
-    mix_service,
-):
-    service, _ = mix_service
-    app = service[1]
-    refresh(service)
-    old = tracks(service, "Discover")
-    app.state.services.mixes.linked(uid(service))
-    assert tracks(service, "Discover") == old
-    with app.state.services.database.transaction() as connection:
-        connection.execute(
-            "UPDATE users SET link_status='relink',"
-            "lastfm_secret=NULL WHERE id=?",
-            (uid(service),),
-        )
-        connection.execute(
-            "UPDATE mixes SET next_attempt=0 WHERE user_id=?", (uid(service),)
-        )
-        connection.execute(
-            "UPDATE mixes SET next_attempt=? WHERE user_id!=?",
-            (time.time() + 86400, uid(service)),
-        )
-    assert tracks(service, "Discover") == old
-    assert not run(service, app.state.services.mixes.refresh_one)

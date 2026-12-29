@@ -495,14 +495,15 @@ def test_browser_controls_csrf_copy_and_private_snapshot(saved_service):
     run(service, app.state.services.mixes.close)
     with app.state.services.database.transaction() as connection:
         connection.execute(
-            "UPDATE users SET lastfm_name='example' WHERE username='admin'"
+            "UPDATE users SET listenbrainz_name='example' "
+            "WHERE username='admin'"
         )
     user = app.state.services.accounts.user("admin")
     app.state.services.mixes.linked(user["id"])
     with app.state.services.database.transaction() as connection:
         connection.execute(
             "UPDATE mixes SET snapshot=? WHERE user_id=?",
-            (json.dumps({"comfort": ids}), user["id"]),
+            (json.dumps({"daily-jams": ids}), user["id"]),
         )
     source = app.state.services.mixes.playlists(user)[0]
     assert source["songCount"] == 2

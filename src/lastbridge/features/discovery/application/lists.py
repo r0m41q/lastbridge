@@ -6,7 +6,13 @@ from lastbridge.features.discovery.application.ports import (
     LibraryAccess,
     MixStore,
 )
-from lastbridge.features.discovery.domain.policy import POLICIES, key
+from lastbridge.features.discovery.domain.policy import (
+    DISCOVERY,
+    JAMS,
+    NO_PLAYLIST,
+    POLICIES,
+    key,
+)
 from lastbridge.shared.dates import date
 from lastbridge.shared.errors import CatalogError
 
@@ -33,10 +39,9 @@ class MixLists:
     def playlists(self, user, item_id=None):
         row = self.status(user["id"])
         snapshot = json.loads(row["snapshot"]) if row else {}
-        target = (user["lastfm_name"] or "").casefold()
-        _, _, loved, known, removed, removed_ids = self.local(
-            user["id"], target
-        )
+        profile = json.loads(row["profile"]) if row else {}
+        target = (user["listenbrainz_name"] or "").casefold()
+        sample = self.local(user["id"], target)
         result = []
         for kind, (name, description) in POLICIES.items():
             playlist_id = (
@@ -48,7 +53,7 @@ class MixLists:
             if item_id is not None and item_id != playlist_id:
                 continue
             songs = (
-                loved
+                sample.loved
                 if kind == "loved"
                 else [
                     self.catalog.read(s, "song")["document"]
@@ -56,17 +61,14 @@ class MixLists:
                 ]
             )
             seen, tracks = set(), []
-            profile = json.loads(row["profile"]) if row else {}
-            excluded = known | {key(r) for r in profile.get("familiar", [])}
             for song in songs:
                 recording = key((song.get("artist", ""), song["title"]))
                 if (
                     recording in seen
-                    or recording in removed
-                    or song["id"] in removed_ids
+                    or recording in sample.removed
+                    or song["id"] in sample.removed_ids
+                    or (kind in DISCOVERY and recording in sample.known)
                 ):
-                    continue
-                if kind == "discover" and recording in excluded:
                     continue
                 seen.add(recording)
                 tracks.append(song)
@@ -75,11 +77,14 @@ class MixLists:
                 max(
                     row["created"],
                     row["updated"],
+                    profile.get("changed", {}).get(kind, 0),
                     user["library_changed"] / 1000,
                 )
                 if row
                 else stamp
             )
+            if kind in JAMS and kind not in profile.get("jams", {}):
+                description += " " + NO_PLAYLIST
             document = {
                 "id": playlist_id,
                 "name": name,

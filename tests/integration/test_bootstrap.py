@@ -207,6 +207,32 @@ def test_listen_sync_runs_its_jobs_through_the_listenbrainz_client(
         ]
 
 
+def test_mixes_fill_through_the_listenbrainz_client_in_the_background(
+    tmp_path,
+):
+    app = create_app(
+        Settings(
+            _env_file=None,
+            data_dir=tmp_path,
+            mix_lookup_seconds=10,
+            mix_refresh_hours=48,
+            mix_inactive_days=14,
+        )
+    )
+    with TestClient(app):
+        services = app.state.services
+        filler = services.mixes.filler
+        assert filler.listens is services.sync.listens
+        assert filler.listens.priority == "background"
+        assert filler.auth is services.listen_auth
+        assert filler.catalog is services.catalog
+        assert filler.store is services.mixes.repository
+        assert filler.lookup_interval == 10
+        assert filler.refresh_interval == 48 * 3600
+        assert filler.inactive_ttl == 14 * 86400
+        assert services.mixes.task is not None
+
+
 @pytest.mark.parametrize("stage", ["library", "mixes"])
 def test_partial_startup_closes_acquired_resources(
     tmp_path, monkeypatch, stage
@@ -221,7 +247,7 @@ def test_partial_startup_closes_acquired_resources(
             raise RuntimeError("synthetic startup failure")
 
     async def start_mixes(mixes):
-        captured["client"] = mixes.remote.client
+        captured["client"] = mixes.filler.listens.client
         raise RuntimeError("synthetic startup failure")
 
     original_sync = bootstrap_module.ListenSync.start

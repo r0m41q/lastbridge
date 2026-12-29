@@ -429,7 +429,9 @@ async def bootstrap(
             MixRepository(database),
             catalog,
             library,
-            LastfmSession(lastfm, client),
+            listenbrainz,
+            listen_auth,
+            lookup_interval=config.mix_lookup_seconds,
             refresh_interval=config.mix_refresh_hours * 3600,
             inactive_ttl=config.mix_inactive_days * 86400,
         )

@@ -1,11 +1,11 @@
 import asyncio
 import json
 from itertools import pairwise
-from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
 from support.mix_filler import START, song_id
+from support.mix_offer import JAMS, Offer, pairs
 from support.sync import uid
 
 from lastbridge.config import Settings
@@ -20,158 +20,10 @@ USER = 1
 NAME = "Listener"
 HOUR = 3600
 INTERVAL = 120
-SEED, SIMILAR = (str(UUID(int=i)) for i in (90_001, 90_002))
-JAMS = ("daily-jams", "weekly-jams", "weekly-exploration")
-
-
-def mbid(index):
-    return str(UUID(int=index))
-
-
-def pairs(group, count, first=1):
-    return [
-        (f"{group} artist", f"{group} {i}")
-        for i in range(first, first + count)
-    ]
 
 
 def ids(songs):
     return [song_id(*pair) for pair in songs]
-
-
-class Offer:
-    """Scripts ListenBrainz so that each mix's source offers given songs."""
-
-    def __init__(self, fake):
-        self.fake = fake
-        self.names = {}  # recording MBID -> (artist, title)
-        self.created = {}  # user name or None for anyone -> playlists
-        self.playlists = {}
-        self.heard = []  # the user's all-time top recordings
-        self.neighbour = []
-        fake.default("created_for", self.created_for)
-        fake.default("playlist", self.playlists.__getitem__)
-        fake.default("recordings_metadata", self.metadata)
-        fake.default("top_recordings", self.top_recordings)
-
-    def recording(self, pair):
-        identifier = mbid(len(self.names) + 1)
-        self.names[identifier] = pair
-        return identifier
-
-    def metadata(self, recordings):
-        return {
-            recording: {
-                "title": self.names[recording][1],
-                "artist": self.names[recording][0],
-                "album": None,
-                "artist_mbids": [SIMILAR],
-            }
-            for recording in recordings
-            if recording in self.names
-        }
-
-    def created_for(self, name):
-        return self.created.get(name, []) + self.created.get(None, [])
-
-    def top_recordings(self, name, period, count):
-        rows = self.neighbour if name == "neighbour" else self.heard
-        return [
-            {
-                "artist": artist,
-                "title": title,
-                "album": None,
-                "recording_mbid": self.recording((artist, title)),
-            }
-            for artist, title in rows
-        ]
-
-    def jams(self, kind, songs, name=None):
-        """A playlist newer than every earlier one."""
-        playlist = mbid(1_000_000 + len(self.playlists))
-        self.created.setdefault(name, []).append(
-            {
-                "mbid": playlist,
-                "source_patch": kind,
-                "created": len(self.playlists),
-                "title": kind,
-            }
-        )
-        self.playlists[playlist] = [
-            {
-                "recording_mbid": self.recording(pair),
-                "title": pair[1],
-                "artist": pair[0],
-                "album": None,
-            }
-            for pair in songs
-        ]
-
-    def recommended(self, songs):
-        self.fake.default(
-            "recommendations",
-            [
-                {"recording_mbid": self.recording(pair), "score": 1 - i / 1e3}
-                for i, pair in enumerate(songs)
-            ],
-        )
-
-    def similar_artists(self, songs):
-        self.fake.default(
-            "top_artists",
-            [{"artist": "Seed", "artist_mbid": SEED, "listen_count": 9}],
-        )
-        self.fake.default(
-            "radio_artist",
-            [
-                {
-                    "recording_mbid": self.recording(pair),
-                    "artist_mbid": SIMILAR,
-                    "artist": pair[0],
-                    "listen_count": 1,
-                }
-                for pair in songs
-            ],
-        )
-
-    def similar_listeners(self, songs):
-        self.fake.default(
-            "similar_users", [{"user_name": "neighbour", "similarity": 0.9}]
-        )
-        self.neighbour = list(songs)
-
-    def fresh_releases(self, catalog, albums):
-        """{(artist, title): songs}, newest first."""
-        self.fake.default(
-            "fresh_releases",
-            [
-                {
-                    "artist": artist,
-                    "title": title,
-                    "release_date": f"2026-12-{28 - i:02d}",
-                    "release_mbid": None,
-                    "artist_mbids": [],
-                }
-                for i, (artist, title) in enumerate(albums)
-            ],
-        )
-        catalog.albums.update(albums)
-
-    def everything(self, catalog, count, releases=1):
-        """Every source offers `count` songs of its own, and `releases`
-        albums of 10 songs come out."""
-        for kind in JAMS:
-            self.jams(kind, pairs(kind, count))
-        self.recommended(pairs("recommended", count))
-        self.similar_artists(pairs("similar", count))
-        self.similar_listeners(pairs("neighbour", count))
-        self.fresh_releases(
-            catalog,
-            {
-                ("fresh artist", f"Album {i}"): pairs(f"album {i}", 10)
-                for i in range(releases)
-            },
-        )
 
 
 def kind_of(lookup):
@@ -277,8 +129,6 @@ def test_empty_mix_shows_each_song_once_matched(mix_filler):
 def test_mix_holds_each_song_once_without_removed_ones(mix_filler):
     setup = mix_filler
     sample = TasteSample(
-        [],
-        [],
         [],
         {key(("a", "Heard"))},
         {key(("a", "Removed"))},
@@ -433,8 +283,6 @@ def test_mix_stops_at_50_songs_within_an_album(mix_filler):
 def test_fresh_releases_hold_new_songs_of_each_album(mix_filler):
     setup = mix_filler
     sample = TasteSample(
-        [],
-        [],
         [],
         {key(("b", "Known"))},
         {key(("b", "Removed"))},
@@ -664,7 +512,9 @@ def test_repository_keeps_progress_only_for_the_current_link(sync_service):
     assert repository.progress(job, profile, {"daily-jams": ["s"]}) is True
     row = repository.status(user_id)
     assert row["running"] == 1
-    assert json.loads(row["profile"]) == profile
+    stored = json.loads(row["profile"])
+    assert list(stored.pop("changed")) == ["daily-jams"]
+    assert stored == profile
     assert json.loads(row["snapshot"]) == {"daily-jams": ["s"]}
     database = service[1].state.services.database
     with database.transaction() as connection:
@@ -682,6 +532,8 @@ def test_repository_keeps_progress_only_for_the_current_link(sync_service):
             "listenbrainz_name='other-lb' WHERE id=?",
             (user_id,),
         )
+    # Before the new link is taken up, the old refresh writes nothing.
+    assert repository.progress(job, profile, {"daily-jams": ["t"]}) is False
     mixes.linked(user_id)
     job = repository.claim(7 * DAY)
     # Another account: nothing of the old refresh reaches the new one.

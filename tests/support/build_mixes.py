@@ -7,15 +7,14 @@ from lastbridge.features.discovery.application.service import (
     Mixes as MixesService,
 )
 from lastbridge.features.discovery.domain.policy import DAY
-from lastbridge.providers.lastfm.session import LastfmSession
 
 
 def make_mixes(
     accounts,
     catalog,
     library,
-    lastfm,
-    client,
+    listens,
+    auth,
     *,
     refresh_interval=DAY,
     inactive_ttl=7 * DAY,
@@ -24,7 +23,8 @@ def make_mixes(
         MixRepository(accounts.repository.database),
         catalog,
         library,
-        LastfmSession(lastfm, client),
+        listens,
+        auth,
         refresh_interval=refresh_interval,
         inactive_ttl=inactive_ttl,
     )

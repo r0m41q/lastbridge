@@ -14,15 +14,6 @@ class LibraryAccess(Protocol):
     def decorate(self, user_id: int, document): ...
 
 
-class TasteProvider(Protocol):
-    @property
-    def configured(self) -> bool: ...
-
-    async def taste_rows(
-        self, method: str, **parameters
-    ) -> list[tuple[str, str]]: ...
-
-
 class ListenAuth(Protocol):
     async def bearer(self, user_id: int) -> str: ...
 

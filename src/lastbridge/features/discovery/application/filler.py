@@ -31,20 +31,19 @@ from lastbridge.features.discovery.application.ports import (
     MixStore,
 )
 from lastbridge.features.discovery.domain.models import Known, TasteSample
-from lastbridge.features.discovery.domain.policy import DAY, key
+from lastbridge.features.discovery.domain.policy import (
+    DAY,
+    DISCOVERY,
+    JAMS,
+    key,
+)
 from lastbridge.shared.errors import CatalogError, ProviderError, StorageError
 from lastbridge.shared.listening import ListenError
 
 logger = logging.getLogger(__name__)
 
 MIX_SONGS = 50
-DISCOVERY = (
-    "recommended",
-    "similar-artists",
-    "similar-listeners",
-    "fresh-releases",
-)
-KINDS = (*sources.JAMS, *DISCOVERY)
+KINDS = (*JAMS, *DISCOVERY)
 # Lookup answers that will not change soon: no single playable song.
 MISSES = frozenset({"no_match", "ambiguous_match"})
 IDLE = 1.0
@@ -240,7 +239,7 @@ class Filler:
             "jams", lambda: sources.jams(self.listens, name, previous)
         )
         if jams is not None:
-            for kind in sources.JAMS:
+            for kind in JAMS:
                 found[kind] = jams.get(kind, {"tracks": []})["tracks"]
         known = await attempt(
             "known", lambda: sources.known_songs(self.listens, name, sample)

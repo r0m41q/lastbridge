@@ -14,12 +14,13 @@ class MixRepository:
             user = connection.execute(
                 "SELECT * FROM users WHERE id=?", (user_id,)
             ).fetchone()
-            if user is None or not user["lastfm_name"]:
+            if user is None or not user["listenbrainz_name"]:
                 return
             previous = connection.execute(
                 "SELECT target FROM mixes WHERE user_id=?", (user_id,)
             ).fetchone()
-            if not previous or previous[0] != user["lastfm_name"].casefold():
+            target = user["listenbrainz_name"].casefold()
+            if not previous or previous[0] != target:
                 connection.execute(
                     "INSERT INTO mix_activity VALUES(?,?) "
                     "ON CONFLICT(user_id) "
@@ -32,7 +33,7 @@ class MixRepository:
                 "revision=revision+1,running=0,next_attempt=0,requested=0,"
                 "updated=0,error=NULL,profile='{}',snapshot='{}' "
                 "WHERE target!=excluded.target",
-                (user_id, user["lastfm_name"].casefold(), time.time()),
+                (user_id, target, time.time()),
             )
         return True
 
@@ -56,11 +57,11 @@ class MixRepository:
                 "SELECT * FROM mixes WHERE user_id=?", (user_id,)
             ).fetchone()
             if row is None:
-                raise ValueError("Link Last.fm first.")
+                raise ValueError("Link ListenBrainz first.")
             if row["running"] or row["requested"] > now - COOLDOWN:
                 raise ValueError(
-                    "Refresh already queued or requested within the "
-                    "last five minutes."
+                    "A refresh is already running or queued, or was "
+                    "requested within the last five minutes."
                 )
             connection.execute(
                 "UPDATE mixes SET next_attempt=0,requested=? WHERE user_id=?",
@@ -80,7 +81,7 @@ class MixRepository:
             dict(row)
             if row
             and user
-            and row["target"] == (user["lastfm_name"] or "").casefold()
+            and row["target"] == (user["listenbrainz_name"] or "").casefold()
             else None
         )
 
@@ -93,31 +94,6 @@ class MixRepository:
 
     def local(self, user_id, target):
         with self.database.connection() as connection:
-            saved = [
-                json.loads(r[0])
-                for r in connection.execute(
-                    "SELECT c.document FROM favorite_tracks t JOIN "
-                    "catalog c ON c.id=t.song_id "
-                    "JOIN favorites f ON f.user_id=t.user_id AND "
-                    "f.item_id=t.favorite_id "
-                    "WHERE t.user_id=? GROUP BY c.id ORDER BY "
-                    "max(f.starred) DESC,c.id LIMIT 100",
-                    (user_id,),
-                )
-            ]
-            # Play history is the user's own, whichever listening account
-            # each report was for.
-            recent = [
-                json.loads(r[0])
-                for r in connection.execute(
-                    "SELECT c.document FROM scrobbles s JOIN catalog "
-                    "c ON c.id=s.song_id "
-                    "WHERE s.user_id=? AND s.duration>30 "
-                    "GROUP BY c.id ORDER BY max(s.timestamp) "
-                    "DESC,c.id LIMIT 50",
-                    (user_id,),
-                )
-            ]
             loved = [
                 json.loads(r[0])
                 for r in connection.execute(
@@ -144,7 +120,6 @@ class MixRepository:
                 (user_id,),
             ):
                 known.add(key(r))
-            # Include all retained songs, even beyond the bounded seed sample.
             for r in connection.execute(
                 "SELECT DISTINCT c.document FROM favorite_tracks f "
                 "JOIN catalog c ON c.id=f.song_id WHERE f.user_id=?",
@@ -166,11 +141,12 @@ class MixRepository:
                     (user_id,),
                 )
             }
-        return TasteSample(saved, recent, loved, known, removed, removed_ids)
+        return TasteSample(loved, known, removed, removed_ids)
 
     def active(self, connection, job):
         row = connection.execute(
-            "SELECT m.target,m.revision,u.lastfm_name,u.link_status "
+            "SELECT m.target,m.revision,u.listenbrainz_name,"
+            "u.link_status "
             "FROM mixes m "
             "JOIN users u ON u.id=m.user_id WHERE m.user_id=?",
             (job["user_id"],),
@@ -179,7 +155,7 @@ class MixRepository:
             row
             and row["revision"] == job["revision"]
             and row["target"] == job["target"]
-            and row["target"] == (row["lastfm_name"] or "").casefold()
+            and row["target"] == (row["listenbrainz_name"] or "").casefold()
             and row["link_status"] == "linked"
         )
 
@@ -202,7 +178,7 @@ class MixRepository:
             ids = [
                 r[0]
                 for r in connection.execute(
-                    "SELECT id FROM users WHERE lastfm_name IS NOT NULL"
+                    "SELECT id FROM users WHERE listenbrainz_name IS NOT NULL"
                 )
             ]
         return ids
@@ -215,7 +191,7 @@ class MixRepository:
                 "WHERE m.running=0 AND m.next_attempt<=? AND "
                 "a.last_active>? AND "
                 "u.link_status='linked' "
-                "AND u.lastfm_secret IS NOT NULL ORDER BY "
+                "AND u.listenbrainz_tokens IS NOT NULL ORDER BY "
                 "m.next_attempt,m.user_id LIMIT 1",
                 (time.time(), time.time() - inactive_ttl),
             ).fetchone()
@@ -256,6 +232,23 @@ class MixRepository:
                     (job["user_id"], job["revision"]),
                 )
 
+    def stamped(self, connection, job, profile, snapshot):
+        """The profile, noting when each mix's songs last changed: clients
+        cache a playlist by its changed date."""
+        row = connection.execute(
+            "SELECT profile,snapshot FROM mixes WHERE user_id=?",
+            (job["user_id"],),
+        ).fetchone()
+        shown = json.loads(row["snapshot"])
+        changed = json.loads(row["profile"]).get("changed", {})
+        now = time.time()
+        changed |= {
+            kind: now
+            for kind, songs in snapshot.items()
+            if songs != shown.get(kind, [])
+        }
+        return profile | {"changed": changed}
+
     def progress(self, job, profile, snapshot):
         """Keep a running refresh's matches and the songs shown so far.
         False, and the claim released, when the user's link changed."""
@@ -267,6 +260,7 @@ class MixRepository:
                     (job["user_id"], job["revision"]),
                 )
                 return False
+            profile = self.stamped(connection, job, profile, snapshot)
             connection.execute(
                 "UPDATE mixes SET profile=?,snapshot=? WHERE user_id=?",
                 (json.dumps(profile), json.dumps(snapshot), job["user_id"]),
@@ -276,6 +270,7 @@ class MixRepository:
     def publish(self, job, profile, snapshot, refresh_interval):
         with self.database.transaction() as connection:
             if self.active(connection, job):
+                profile = self.stamped(connection, job, profile, snapshot)
                 connection.execute(
                     "UPDATE mixes SET "
                     "running=0,next_attempt=?,updated=?,error=NULL,"

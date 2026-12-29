@@ -29,7 +29,7 @@ async def mixes_page(request: Request):
 async def refresh_mixes(request: Request):
     user, _ = await protected_form(request)
     if user["link_status"] != "linked":
-        raise HTTPException(403, "Link Last.fm first")
+        raise HTTPException(403, "Link ListenBrainz first")
     try:
         services(request).mixes.request(user["id"])
     except ValueError as error:
