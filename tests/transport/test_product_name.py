@@ -47,5 +47,5 @@ def test_the_user_agent_names_the_package_and_its_version():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["name"] == "lbbridge"
     assert USER_AGENT == (
-        f"lbbridge/{project['version']} (https://github.com/r0m41q/lastbridge)"
+        f"lbbridge/{project['version']} (https://github.com/r0m41q/lbbridge)"
     )

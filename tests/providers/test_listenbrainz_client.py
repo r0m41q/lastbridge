@@ -782,7 +782,7 @@ def test_every_request_identifies_lbbridge_without_personal_data():
     for request in seen + more:
         assert request.headers["user-agent"] == USER_AGENT
     assert USER_AGENT == (
-        "lbbridge/0.1.0 (https://github.com/r0m41q/lastbridge)"
+        "lbbridge/0.1.0 (https://github.com/r0m41q/lbbridge)"
     )
 
 
