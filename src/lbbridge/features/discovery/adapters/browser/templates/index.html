@@ -17,6 +17,9 @@
             </div>
             <h3>{{ card.name }}</h3>
             <p class="mix-description">{{ card.description }}</p>
+            {% if card.missing %}
+              <p class="mix-description">{{ no_playlist }}{% if card.kind == 'daily-jams' %} {{ follow }} <a href="{{ troi_bot }}" rel="noreferrer">troi-bot</a>.{% endif %}</p>
+            {% endif %}
             <p>{{ card.count }} tracks · Open in your music app</p>
           </article>
         {% endfor %}

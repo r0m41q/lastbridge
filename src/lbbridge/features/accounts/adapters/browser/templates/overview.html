@@ -25,7 +25,7 @@
           </div>
           <h3>Your listening, connected (ListenBrainz).</h3>
           {% if linked %}
-            <p>ListenBrainz: <strong>{{ user.listenbrainz_name }}</strong> (linked). Your listening helps shape your next discovery.</p>
+            <p>ListenBrainz: <strong>{% if user.listenbrainz_name %}<a href="{{ user.listenbrainz_name|profile_url }}" rel="noreferrer">{{ user.listenbrainz_name }}</a>{% else %}—{% endif %}</strong> (linked). Your listening helps shape your next discovery.</p>
           {% elif user.link_status == 'relink' %}
             <p>ListenBrainz access was revoked. Link again to continue.</p>
           {% else %}

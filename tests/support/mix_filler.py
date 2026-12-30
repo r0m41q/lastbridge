@@ -134,6 +134,7 @@ class FakeMixCatalog:
         self.albums = {}
         self.failure = None  # raised by every lookup when set
         self.lookups = []  # (time, "song" or "album", artist, title)
+        self.first_artists = {}  # (artist, title) -> first artist given
 
     def song(self, artist, title, **changes):
         document = {
@@ -161,7 +162,8 @@ class FakeMixCatalog:
             raise copy.copy(result)
         return result
 
-    async def match_loved(self, artist, title):
+    async def match_loved(self, artist, title, first_artist=None):
+        self.first_artists[artist, title] = first_artist
         result = self.outcome("song", artist, title)
         return self.song(artist, title) if result is None else result
 

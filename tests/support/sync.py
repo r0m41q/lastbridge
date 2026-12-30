@@ -17,7 +17,8 @@ EXPIRES = 4_000_000_000
 
 
 def loves(tracks, pages=1):
-    """One page of ListenBrainz loves, as ListenBrainz.loves returns it."""
+    """One page of ListenBrainz loves, as ListenBrainz.loves returns it.
+    A track is (artist, title), then its first listed artist if it has one."""
     return (
         [
             {
@@ -26,8 +27,9 @@ def loves(tracks, pages=1):
                 "album": None,
                 "recording_mbid": None,
                 "recording_msid": None,
+                "first_artist": first[0] if first else None,
             }
-            for artist, title in tracks
+            for artist, title, *first in tracks
         ],
         pages,
     )

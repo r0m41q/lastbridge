@@ -50,8 +50,11 @@ def offer(fake, songs, recordings=None):
             "title": title,
             "album": None,
             "artist_mbids": [SEED_ARTIST],
+            "first_artist": first[0] if first else None,
         }
-        for recording, (artist, title) in zip(recordings, songs, strict=True)
+        for recording, (artist, title, *first) in zip(
+            recordings, songs, strict=True
+        )
     }
     fake.default("lookup", found())
     fake.default(
@@ -180,13 +183,19 @@ def test_the_seed_and_repeated_names_are_not_looked_up(
     original = catalog.match_loved
     looked_up = []
 
-    async def match(artist, title):
+    async def match(artist, title, first_artist=None):
         looked_up.append(title)
-        return await original(artist, title)
+        return await original(artist, title, first_artist)
 
     monkeypatch.setattr(catalog, "match_loved", match)
     selected(request(service))
     assert looked_up == ["Track 1", "Track 2", "Track 3"]
+
+
+def test_a_song_by_the_first_of_several_artists_is_found(fallback_service):
+    service, fake = fallback_service
+    offer(fake, [(ARTIST + " & Guest", "Track 1", ARTIST)])
+    assert titles(selected(request(service))) == ["Track 1"]
 
 
 def test_seed_recording_is_not_repeated_under_another_name(fallback_service):
@@ -298,7 +307,7 @@ def test_fallback_lookup_limit_and_partial_deadline(
     matches = []
     song = app.state.services.catalog.song(track(1))
 
-    async def match(artist, title):
+    async def match(artist, title, first_artist=None):
         matches.append(title)
         if title == "Track 0":
             return song
@@ -310,7 +319,7 @@ def test_fallback_lookup_limit_and_partial_deadline(
     app.state.services.radio.cache.clear()
     matches.clear()
 
-    async def slow_match(artist, title):
+    async def slow_match(artist, title, first_artist=None):
         matches.append(title)
         if len(matches) == 1:
             return song

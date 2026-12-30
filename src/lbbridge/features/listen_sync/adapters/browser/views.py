@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
-from urllib.parse import quote
+
+from lbbridge.shared.listening import profile_url
 
 IMPORT_ACTIONS = (
     ("pause", "Pause import"),
@@ -24,10 +25,7 @@ def played_at(timestamp):
 
 def listens_link(name, listened_at):
     """The user's ListenBrainz listens, starting at this play."""
-    return (
-        f"https://listenbrainz.org/user/{quote(name, safe='')}/"
-        f"?max_ts={listened_at + 1}"
-    )
+    return f"{profile_url(name)}?max_ts={listened_at + 1}"
 
 
 def sync_view(sync, user):

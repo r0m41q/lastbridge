@@ -29,6 +29,11 @@ from lbbridge.providers.metabrainz.oauth import challenge
 from lbbridge.shared.listening import ListenError
 from lbbridge.transport.browser.dependencies import COOKIE
 
+LISTENER = (
+    '<a href="https://listenbrainz.org/user/listener/" '
+    'rel="noreferrer">listener</a>'
+)
+
 
 def test_migration_restart_encryption_and_recovery(tmp_path):
     store = make_accounts(tmp_path)
@@ -242,7 +247,7 @@ def test_successful_link_shows_username_and_clean_address(
     }
     assert "fake-refresh-1" not in user["listenbrainz_tokens"]
     page = client.get("/")
-    assert "ListenBrainz: <strong>listener</strong> (linked)" in page.text
+    assert f"ListenBrainz: <strong>{LISTENER}</strong> (linked)" in page.text
     assert "Relink ListenBrainz</button>" in page.text
     for value in ("fake-access-1", "fake-refresh-1"):
         assert value not in page.text
@@ -342,7 +347,7 @@ def test_linked_tokens_renew_or_ask_for_relink(service, outcome):
         bearer = client.portal.call(services.listen_auth.bearer, user["id"])
         assert bearer == "fake-access-2"
         page = client.get("/").text
-        assert "ListenBrainz: <strong>listener</strong> (linked)" in page
+        assert f"ListenBrainz: <strong>{LISTENER}</strong> (linked)" in page
         return
     # The user revoked lbbridge in their MetaBrainz application settings.
     metabrainz.respond("refresh", ListenError("relink", 400))
@@ -732,3 +737,29 @@ def test_invalid_callback_code_does_not_consume_flow(service, code):
     assert finish_link(client, state, code).status_code == 400
     assert not metabrainz.calls
     assert finish_link(client, state).status_code == 303
+
+
+def profile(path, name):
+    url = f"https://listenbrainz.org/user/{path}/"
+    return f'<a href="{url}" rel="noreferrer">{name}</a>'
+
+
+def test_listenbrainz_names_link_to_their_profiles(sync_service):
+    client, app = sync_service[:2]
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET listenbrainz_name='Some One/2' "
+            "WHERE username='admin'"
+        )
+    login(client)
+    link = profile("Some%20One%2F2", "Some One/2")
+    assert f"ListenBrainz: <strong>{link}</strong>" in client.get("/").text
+    listed = client.get("/admin").text
+    assert f"<td>{link} · linked</td>" in listed
+    assert f"<td>{profile('alice-lb', 'alice-lb')} · linked</td>" in listed
+    with app.state.services.database.transaction() as connection:
+        connection.execute(
+            "UPDATE users SET listenbrainz_name=NULL,link_status='unlinked' "
+            "WHERE username='alice'"
+        )
+    assert "<td>— · unlinked</td>" in client.get("/admin").text

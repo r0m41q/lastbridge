@@ -8,9 +8,11 @@ from lbbridge.features.discovery.application.ports import (
 )
 from lbbridge.features.discovery.domain.policy import (
     DISCOVERY,
+    FOLLOW,
     JAMS,
     NO_PLAYLIST,
     POLICIES,
+    TROI_BOT,
     key,
 )
 from lbbridge.shared.dates import date
@@ -36,6 +38,13 @@ class MixLists:
 
     def local(self, user_id, target):
         return self.repository.local(user_id, target)
+
+    def without_playlist(self, user_id):
+        """The jams mixes a linked user's ListenBrainz has not made."""
+        row = self.status(user_id)
+        if not row:
+            return set()
+        return set(JAMS) - set(json.loads(row["profile"]).get("jams", {}))
 
     def playlists(self, user, item_id=None):
         row = self.status(user["id"])
@@ -86,6 +95,8 @@ class MixLists:
             )
             if kind in JAMS and kind not in profile.get("jams", {}):
                 description += " " + NO_PLAYLIST
+                if kind == "daily-jams":
+                    description += f" {FOLLOW} troi-bot ({TROI_BOT})."
             document = {
                 "id": playlist_id,
                 "name": name,

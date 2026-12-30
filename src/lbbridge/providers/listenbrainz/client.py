@@ -29,6 +29,7 @@ MAX_ITEMS = 1000
 PLAYLIST_PREFIX = "https://listenbrainz.org/playlist/"
 RECORDING_PREFIX = "https://musicbrainz.org/recording/"
 PLAYLIST_EXTENSION = "https://musicbrainz.org/doc/jspf#playlist"
+TRACK_EXTENSION = "https://musicbrainz.org/doc/jspf#track"
 SUBMISSION_CLIENT = "lbbridge"
 SUBMISSION_VERSION = "0.1.0"
 STAT_RANGES = frozenset(
@@ -97,6 +98,14 @@ def entries(value, limit):
 
 def mapping(value):
     return value if isinstance(value, dict) else {}
+
+
+def first_artist(artists, field="artist_credit_name"):
+    """The first artist in ListenBrainz's own list, or None without one.
+    It only widens matching, so a bad list never fails the read."""
+    if not isinstance(artists, list) or not artists:
+        return None
+    return text(mapping(artists[0]).get(field))
 
 
 def user(name):
@@ -320,6 +329,9 @@ class ListenBrainz:
                         "recording_mbid": mbid(item.get("recording_mbid"))
                         or mbid(identified.get("recording_mbid")),
                         "recording_msid": mbid(item.get("recording_msid")),
+                        "first_artist": first_artist(
+                            identified.get("artists")
+                        ),
                     }
                 )
             return rows, math.ceil(total / LOVES_PER_PAGE)
@@ -431,12 +443,17 @@ class ListenBrainz:
                 artist = text(track.get("creator"))
                 if recording is None or title is None or artist is None:
                     continue
+                extension = mapping(
+                    mapping(track.get("extension")).get(TRACK_EXTENSION)
+                )
+                extra = mapping(extension.get("additional_metadata"))
                 rows.append(
                     {
                         "recording_mbid": recording,
                         "title": title,
                         "artist": artist,
                         "album": text(track.get("album")),
+                        "first_artist": first_artist(extra.get("artists")),
                     }
                 )
             return rows
@@ -503,6 +520,7 @@ class ListenBrainz:
                         for item in entries(artists, 100)
                         if (found := mbid(item.get("artist_mbid")))
                     ],
+                    "first_artist": first_artist(artists, "name"),
                 }
             return result
         except KeyError, TypeError, Malformed:
@@ -558,6 +576,7 @@ class ListenBrainz:
                         "title": title,
                         "album": text(item.get("release_name")),
                         "recording_mbid": mbid(item.get("recording_mbid")),
+                        "first_artist": first_artist(item.get("artists")),
                     }
                 )
             return rows

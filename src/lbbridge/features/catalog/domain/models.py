@@ -7,6 +7,7 @@ class Recording:
     title: str
     album: str | None = None
     duration_seconds: float | None = None
+    first_artist: str | None = None  # of several, from the listening service
 
 
 @dataclass(frozen=True)

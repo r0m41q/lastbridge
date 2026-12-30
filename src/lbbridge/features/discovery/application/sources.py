@@ -1,7 +1,8 @@
 """What each mix could contain, read from ListenBrainz.
 
 Every source gives (artist, title) pairs in the order the mix should try
-them; match() finds the playable songs of one pair. A ListenBrainz failure
+them, followed by the first listed artist when it is not the whole credit;
+match() finds the playable songs of one. A ListenBrainz failure
 is raised, never returned as an empty source: the caller then keeps the
 mix it already has.
 """
@@ -23,8 +24,16 @@ SIMILAR_USERS = 3
 POPULARITY = (0, 50)
 
 
+def candidate(row):
+    artist, title = row["artist"], row["title"]
+    first = row.get("first_artist")
+    if first and normalize(first) != normalize(artist):
+        return artist, title, first
+    return artist, title
+
+
 def pairs(rows):
-    return unique([(row["artist"], row["title"]) for row in rows])
+    return unique([candidate(row) for row in rows])
 
 
 def interleave(groups):
@@ -97,7 +106,7 @@ async def jams(
 
 async def recommended(
     listens: ListenProvider, name: str, known: Known
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, ...]]:
     rows = await listens.recommendations(name, 200)
     rows = sorted(rows, key=lambda row: -row["score"])
     return unheard(await named(listens, rows), known)
@@ -105,7 +114,7 @@ async def recommended(
 
 async def similar_artists(
     listens: ListenProvider, name: str, token: str, known: Known
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, ...]]:
     """Songs by artists similar to the top artists, never by a top artist.
     LB Radio answers only signed-in users: token is the mix owner's."""
     top = await listens.top_artists(name, "half_yearly", TOP_ARTISTS)
@@ -134,7 +143,7 @@ async def similar_artists(
 
 async def similar_listeners(
     listens: ListenProvider, name: str, known: Known
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, ...]]:
     """Last month's top songs of the users with the closest taste."""
     groups = []
     for other in (await listens.similar_users(name))[:SIMILAR_USERS]:
@@ -152,7 +161,7 @@ async def similar_listeners(
 
 async def fresh_releases(
     listens: ListenProvider, name: str
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, ...]]:
     """Releases of the last 14 days, newest first: (artist, album title).
 
     Known songs are left out once an album's tracks are found. A release
@@ -164,7 +173,7 @@ async def fresh_releases(
 
 
 async def match(
-    catalog: CatalogAccess, kind: str, candidate: tuple[str, str]
+    catalog: CatalogAccess, kind: str, candidate: tuple[str, ...]
 ) -> list[dict]:
     """The playable songs of one candidate: a release has several."""
     if kind == "fresh-releases":

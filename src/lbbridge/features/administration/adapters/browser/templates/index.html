@@ -32,7 +32,7 @@
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">User</th><th scope="col">ListenBrainz</th><th scope="col">Downloaded / retained</th><th scope="col">Saved size</th><th scope="col">Exclusive size</th><th scope="col">Downloads</th></tr></thead>
       <tbody>{% for account in users %}
-        <tr><th scope="row"><a href="#user-{{ account.id }}">{{ account.username }}</a>{% if account.admin %} · Admin{% endif %}</th><td>{{ account.listenbrainz_name or '—' }} · {{ account.link_status }}</td><td>{{ account.downloaded }} / {{ account.retained }}</td><td>{{ size(account.logical_bytes) }}</td><td>{{ size(account.exclusive_bytes) }}</td><td>{% for state, count in account.downloads.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
+        <tr><th scope="row"><a href="#user-{{ account.id }}">{{ account.username }}</a>{% if account.admin %} · Admin{% endif %}</th><td>{% if account.listenbrainz_name %}<a href="{{ account.listenbrainz_name|profile_url }}" rel="noreferrer">{{ account.listenbrainz_name }}</a>{% else %}—{% endif %} · {{ account.link_status }}</td><td>{{ account.downloaded }} / {{ account.retained }}</td><td>{{ size(account.logical_bytes) }}</td><td>{{ size(account.exclusive_bytes) }}</td><td>{% for state, count in account.downloads.items() %}{{ count }} {{ state }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>
       {% endfor %}</tbody>
     </table></div>
     {% for account in users %}

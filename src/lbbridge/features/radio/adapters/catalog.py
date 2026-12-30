@@ -19,5 +19,5 @@ class RadioCatalog:
     async def radio(self, source):
         return await self.catalog.radio(source)
 
-    async def match_loved(self, artist, title):
-        return await self.catalog.match_loved(artist, title)
+    async def match_loved(self, artist, title, first_artist=None):
+        return await self.catalog.match_loved(artist, title, first_artist)

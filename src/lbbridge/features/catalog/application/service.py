@@ -235,7 +235,7 @@ class Catalog:
             self.searches.popitem(last=False)
         return result
 
-    async def match_loved(self, artist, title):
+    async def match_loved(self, artist, title, first_artist=None):
         rows = await self.provider.fetch(
             {
                 "operation": "search",
@@ -243,7 +243,7 @@ class Catalog:
                 "kinds": ["songs"],
             }
         )
-        return self.documents.match_loved(rows, artist, title)
+        return self.documents.match_loved(rows, artist, title, first_artist)
 
     async def match_album(self, artist, title):
         """The playable songs of the one album with this artist and title."""

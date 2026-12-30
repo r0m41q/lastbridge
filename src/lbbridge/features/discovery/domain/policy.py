@@ -52,12 +52,16 @@ POLICIES = {
 NO_PLAYLIST = (
     "ListenBrainz makes it once it has enough of your listening history."
 )
+# Daily Jams alone is made only for followers of this account.
+TROI_BOT = "https://listenbrainz.org/user/troi-bot/"
+FOLLOW = "It makes Daily Jams only for users who follow"
 DAY = 86400
 COOLDOWN = 300
 
 
 def key(row):
-    return recording_key(*row)
+    """Which recording a candidate is: its artist credit and title."""
+    return recording_key(*row[:2])
 
 
 def unique(rows):

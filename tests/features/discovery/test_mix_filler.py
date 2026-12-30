@@ -126,6 +126,25 @@ def test_empty_mix_shows_each_song_once_matched(mix_filler):
     assert setup.store.snapshot(USER)["recommended"] == ids(songs[:3:2])
 
 
+def test_lookups_get_the_first_of_several_artists(mix_filler):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    songs = [("A & B", "Duet", "A"), ("C", "Solo")]
+    Offer(setup.listens).jams("weekly-jams", songs)
+    setup.catalog.failure = TimeoutError()
+    setup.fill()
+    later(setup)
+    setup.catalog.failure = None
+    setup.catalog.first_artists.clear()
+    # The stored playlist is not read again, and still names the artist.
+    setup.fill()
+    assert len(setup.listens.methods("playlist")) == 1
+    assert setup.catalog.first_artists == {
+        ("A & B", "Duet"): "A",
+        ("C", "Solo"): None,
+    }
+
+
 def test_mix_holds_each_song_once_without_removed_ones(mix_filler):
     setup = mix_filler
     sample = TasteSample(
@@ -414,6 +433,148 @@ def test_listenbrainz_outage_retries_in_five_minutes(mix_filler):
     assert setup.catalog.lookups == []
 
 
+# A failed source is read again soon
+
+
+def reads(setup):
+    """How often each source was read."""
+    listens = setup.listens
+    return {
+        "jams": len(listens.methods("created_for")),
+        "known": sum(
+            call.args[1] == "all_time"
+            for call in listens.methods("top_recordings")
+        ),
+        "recommended": len(listens.methods("recommendations")),
+        "similar-artists": len(listens.methods("top_artists")),
+        "similar-listeners": len(listens.methods("similar_users")),
+        "fresh-releases": len(listens.methods("fresh_releases")),
+    }
+
+
+@pytest.mark.parametrize(
+    "method,source",
+    [
+        ("created_for", "jams"),
+        ("playlist", "jams"),
+        ("top_recordings", "known"),
+        ("recommendations", "recommended"),
+        ("recordings_metadata", "recommended"),
+        ("top_artists", "similar-artists"),
+        ("radio_artist", "similar-artists"),
+        ("similar_users", "similar-listeners"),
+        ("fresh_releases", "fresh-releases"),
+    ],
+)
+def test_only_the_failed_source_is_read_again(mix_filler, method, source):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    Offer(setup.listens).everything(setup.catalog, 10)
+    setup.listens.respond(method, ListenError("pending"))
+    setup.fill()
+    shown = setup.store.snapshot(USER)
+    assert all(len(shown[kind]) == 10 for kind in KINDS)
+    assert reads(setup) == dict.fromkeys(reads(setup), 1) | {source: 2}
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_a_failed_source_is_read_again_every_five_minutes(
+    mix_filler, failures
+):
+    setup = mix_filler
+    setup.store.add(USER, NAME, snapshot={"weekly-jams": ["old"]})
+    offer = Offer(setup.listens)
+    offer.everything(setup.catalog, 10)
+    read_at, kept = [], []
+
+    def created_for(name):
+        read_at.append(setup.time.clock() - START)
+        kept.append(setup.store.snapshot(USER)["weekly-jams"])
+        if len(read_at) <= failures:
+            return ListenError("pending", 503)
+        return offer.created_for(name)
+
+    setup.listens.default("created_for", created_for)
+    setup.fill()
+    assert read_at == [i * COOLDOWN for i in range(failures + 1)]
+    # The mix kept its songs until its source answered.
+    assert kept == [["old"]] * len(read_at)
+    shown = setup.store.snapshot(USER)
+    assert shown["weekly-jams"] == ids(pairs("weekly-jams", 10))
+    # Waking for a retry starts no extra lookup.
+    assert all(
+        (at - START) % INTERVAL == 0 for at, *_ in setup.catalog.lookups
+    )
+
+
+def test_a_failed_token_is_asked_for_again(mix_filler):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    Offer(setup.listens).everything(setup.catalog, 10)
+    bearer, asked = setup.auth.bearer, []
+
+    async def once(user_id):
+        asked.append(user_id)
+        if len(asked) == 1:
+            raise ListenError("pending")
+        return await bearer(user_id)
+
+    setup.auth.bearer = once
+    setup.fill()
+    assert len(setup.store.snapshot(USER)["similar-artists"]) == 10
+    assert len(asked) == 2 and reads(setup)["recommended"] == 1
+
+
+@pytest.mark.parametrize("state", ["failed", "blocked", "relink"])
+def test_a_refused_source_waits_for_the_next_refresh(mix_filler, state):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    Offer(setup.listens).everything(setup.catalog, 10)
+    setup.listens.default("recommendations", ListenError(state))
+    setup.fill()
+    assert reads(setup)["recommended"] == 1
+    assert setup.store.rows[USER]["next_attempt"] == setup.time.clock() + DAY
+
+
+def test_a_refresh_that_ends_first_is_due_again_in_five_minutes(mix_filler):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    offer = Offer(setup.listens)
+    offer.jams("weekly-jams", pairs("weekly", 1))
+    offer.recommended(pairs("recommended", 1))
+    setup.listens.respond("recommendations", ListenError("pending"))
+    setup.fill()
+    row = setup.store.rows[USER]
+    assert (row["running"], row["next_attempt"]) == (0, START + COOLDOWN)
+    assert setup.store.snapshot(USER)["weekly-jams"] == ids(pairs("weekly", 1))
+    setup.time.now = START + COOLDOWN
+    setup.fill()
+    shown = setup.store.snapshot(USER)
+    assert shown["recommended"] == ids(pairs("recommended", 1))
+    assert row["next_attempt"] == setup.time.clock() + DAY
+
+
+def test_a_link_changed_before_the_retry_drops_the_old_refresh(mix_filler):
+    setup = mix_filler
+    setup.store.add(USER, NAME)
+    offer = Offer(setup.listens)
+    offer.everything(setup.catalog, 3)
+    asked = []
+
+    def created_for(name):
+        asked.append(name)
+        if len(asked) == 1:
+            return ListenError("pending")
+        if len(asked) == 2:
+            setup.store.relink(USER, "Other")
+        return offer.created_for(name)
+
+    setup.listens.default("created_for", created_for)
+    setup.fill()
+    assert asked == [NAME, NAME, "Other"]
+    assert len(setup.store.snapshot(USER)["weekly-jams"]) == 3
+
+
 # Changed links
 
 
@@ -539,6 +700,18 @@ def test_repository_keeps_progress_only_for_the_current_link(sync_service):
     # Another account: nothing of the old refresh reaches the new one.
     assert repository.progress({**job, "revision": 0}, profile, {}) is False
     assert repository.status(user_id)["running"] == 1
+
+
+def test_a_restart_keeps_the_early_retry(sync_service):
+    service = sync_service
+    mixes = service[1].state.services.mixes
+    repository, user_id = mixes.repository, uid(service)
+    mixes.linked(user_id)
+    job = repository.claim(7 * DAY)
+    repository.publish(job, {}, {}, COOLDOWN)
+    due = repository.status(user_id)["next_attempt"]
+    repository.startup(DAY)
+    assert repository.status(user_id)["next_attempt"] == due
 
 
 # Settings

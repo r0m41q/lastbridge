@@ -10,6 +10,7 @@ from lbbridge.features.discovery.domain.models import Known, TasteSample
 from lbbridge.features.discovery.domain.policy import key
 from lbbridge.shared.errors import ProviderError
 from lbbridge.shared.listening import ListenError
+from lbbridge.shared.recordings import recording_key
 
 NAME = "listener"
 TOKEN = "listener-access-token"
@@ -506,3 +507,35 @@ def test_an_outage_is_not_an_empty_source(fake_listenbrainz, method, source):
     with pytest.raises(ListenError) as failure:
         read(source, fake, NAME, *rest)
     assert failure.value.state == "pending"
+
+
+def test_a_track_by_several_artists_carries_the_first(fake_listenbrainz):
+    fake = fake_listenbrainz
+    duet = {"artist": "A & B", "first_artist": "A"}
+    alone = {"first_artist": "Artist"}
+    fake.default("created_for", [created("weekly-jams", 1, 100)])
+    fake.default("playlist", [song(1) | duet, song(2) | alone])
+    assert read(sources.jams, fake, NAME, {})["weekly-jams"]["tracks"] == [
+        ("A & B", "Song 1", "A"),
+        ("Artist", "Song 2"),
+    ]
+    fake.default("recommendations", [{"recording_mbid": mbid(1), "score": 1}])
+    fake.default(
+        "recordings_metadata",
+        {mbid(1): {"title": "Song 1", "artist_mbids": []} | duet},
+    )
+    assert read(sources.recommended, fake, NAME, NOTHING) == [
+        ("A & B", "Song 1", "A")
+    ]
+    fake.default(
+        "similar_users", [{"user_name": "neighbour", "similarity": 0.9}]
+    )
+    fake.default("top_recordings", [song(3) | duet])
+    assert read(sources.similar_listeners, fake, NAME, NOTHING) == [
+        ("A & B", "Song 3", "A")
+    ]
+    # Known songs are still told apart by the whole credit.
+    known = read(
+        sources.known_songs, fake, NAME, TasteSample([], *[set()] * 3)
+    )
+    assert recording_key("A & B", "Song 3") in known.songs

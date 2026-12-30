@@ -232,7 +232,7 @@ class MetadataDocuments(RadioDocuments):
                 seen.add(title)
         return songs
 
-    def match_loved(self, rows, artist, title):
+    def match_loved(self, rows, artist, title, first_artist=None):
         candidates, originals = [], {}
         for row in rows.get("songs", [])[:100]:
             if not isinstance(row, dict):
@@ -264,7 +264,8 @@ class MetadataDocuments(RadioDocuments):
                 )
             )
             originals[source] = row
-        match = match_recording(Recording(artist, title), candidates)
+        recording = Recording(artist, title, first_artist=first_artist)
+        match = match_recording(recording, candidates)
         song = self.song(originals[match.source_id])
         if song is None:
             raise CatalogError(70, "Recording unavailable")

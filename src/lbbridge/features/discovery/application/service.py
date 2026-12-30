@@ -59,6 +59,9 @@ class Mixes:
     def status(self, user_id):
         return self.repository.status(user_id)
 
+    def without_playlist(self, user_id):
+        return self.lists.without_playlist(user_id)
+
     def user(self, user_id):
         return self.repository.user(user_id)
 

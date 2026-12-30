@@ -13,6 +13,8 @@ from jinja2 import (
     select_autoescape,
 )
 
+from lbbridge.shared.listening import profile_url
+
 FEATURES = (
     "accounts",
     "administration",
@@ -49,6 +51,7 @@ environment = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
+environment.filters["profile_url"] = profile_url
 
 
 @dataclass(frozen=True)

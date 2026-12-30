@@ -52,8 +52,8 @@ class SimilarTracks:
         return songs
 
     async def offer(self, token, seed):
-        """(artist, title) of the artist radio's recordings, shuffled and
-        without the seed's own recording."""
+        """(artist, title, first listed artist or None) of the artist
+        radio's recordings, shuffled and without the seed's own one."""
         found = await self.listens.lookup(token, seed["artist"], seed["title"])
         if not found or not found["artist_mbids"]:
             return []
@@ -67,7 +67,11 @@ class SimilarTracks:
         ]
         names = await self.listens.recordings_metadata(wanted)
         pairs = [
-            (names[mbid]["artist"], names[mbid]["title"])
+            (
+                names[mbid]["artist"],
+                names[mbid]["title"],
+                names[mbid].get("first_artist"),
+            )
             for mbid in wanted
             if mbid in names
         ]
@@ -78,7 +82,7 @@ class SimilarTracks:
         """Add the playable songs of the first LOOKUPS other names."""
         seen = {recording_key(seed["artist"], seed["title"])}
         attempts = 0
-        for artist, title in pairs:
+        for artist, title, first_artist in pairs:
             key = recording_key(artist, title)
             if key in seen:
                 continue
@@ -88,7 +92,9 @@ class SimilarTracks:
             attempts += 1
             try:
                 async with asyncio.timeout(2):
-                    song = await self.catalog.match_loved(artist, title)
+                    song = await self.catalog.match_loved(
+                        artist, title, first_artist
+                    )
             except ProviderError, TimeoutError:
                 continue
             except CatalogError as error:

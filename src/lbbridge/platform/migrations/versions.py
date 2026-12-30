@@ -387,6 +387,15 @@ def migrate(database, credentials):
                 connection.execute(
                     "ALTER TABLE love_outbox ADD COLUMN album TEXT"
                 )
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(loved_items)")
+            }
+            if "first_artist" not in columns:
+                # The first artist ListenBrainz lists for a loved track.
+                connection.execute(
+                    "ALTER TABLE loved_items ADD COLUMN first_artist TEXT"
+                )
             connection.execute("PRAGMA user_version=26")
         if version < 27:
             for statement in ARTIST_SCHEMA:

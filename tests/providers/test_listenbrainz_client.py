@@ -193,7 +193,17 @@ def test_loves_reads_one_page_and_counts_pages():
                     "artist_name": "Portishead",
                     "track_name": "Roads",
                     "release_name": "Dummy",
-                    "mbid_mapping": {"recording_mbid": MBID},
+                    "mbid_mapping": {
+                        "recording_mbid": MBID,
+                        "artists": [
+                            {
+                                "artist_credit_name": "Portishead",
+                                "artist_mbid": ARTIST,
+                                "join_phrase": " feat. ",
+                            },
+                            {"artist_credit_name": "Guest"},
+                        ],
+                    },
                 },
             },
             {
@@ -221,6 +231,7 @@ def test_loves_reads_one_page_and_counts_pages():
             "album": "Dummy",
             "recording_mbid": MBID,
             "recording_msid": MSID,
+            "first_artist": "Portishead",
         },
         {
             "artist": "Local Band",
@@ -228,6 +239,7 @@ def test_loves_reads_one_page_and_counts_pages():
             "album": None,
             "recording_mbid": None,
             "recording_msid": MSID,
+            "first_artist": None,
         },
     ]
     assert request.url.raw_path.startswith(
@@ -370,6 +382,15 @@ def test_playlist_reads_tracks_in_order():
                     "title": "Roads",
                     "creator": "Portishead",
                     "album": "Dummy",
+                    "extension": {
+                        "https://musicbrainz.org/doc/jspf#track": {
+                            "additional_metadata": {
+                                "artists": [
+                                    {"artist_credit_name": "Portishead"}
+                                ]
+                            }
+                        }
+                    },
                 },
                 {
                     "identifier": "https://musicbrainz.org/recording/" + OTHER,
@@ -391,12 +412,14 @@ def test_playlist_reads_tracks_in_order():
             "title": "Roads",
             "artist": "Portishead",
             "album": "Dummy",
+            "first_artist": "Portishead",
         },
         {
             "recording_mbid": OTHER,
             "title": "Glory Box",
             "artist": "Portishead",
             "album": None,
+            "first_artist": None,
         },
     ]
     assert request.url.path == "/1/playlist/" + PLAYLIST
@@ -447,6 +470,7 @@ def test_recordings_metadata_names_known_recordings():
             "artist": "Portishead",
             "album": "Dummy",
             "artist_mbids": [ARTIST],
+            "first_artist": "Portishead",
         }
     }
     assert request.method == "POST"
@@ -486,6 +510,7 @@ def test_top_artists_and_recordings():
             "recordings": [
                 {
                     "artist_mbids": [],
+                    "artists": [{"artist_credit_name": "Portishead"}],
                     "artist_name": "Portishead",
                     "listen_count": 25,
                     "recording_mbid": MBID,
@@ -503,6 +528,7 @@ def test_top_artists_and_recordings():
             "title": "Roads",
             "album": "Dummy",
             "recording_mbid": MBID,
+            "first_artist": "Portishead",
         }
     ]
     assert dict(request.url.params) == {"range": "all_time", "count": "1000"}
@@ -817,3 +843,33 @@ def test_tokens_never_reach_errors_or_logs(caplog):
     text = "\n".join(messages + [r.getMessage() for r in caplog.records])
     assert TOKEN not in text
     assert "api.listenbrainz.org" not in "\n".join(messages)
+
+
+@pytest.mark.parametrize(
+    "artists",
+    [
+        None,
+        "Portishead",
+        [],
+        ["Portishead"],
+        [{}],
+        [{"artist_credit_name": 1}],
+    ],
+)
+def test_an_unusable_artist_list_is_ignored(artists):
+    payload = {
+        "feedback": [
+            {
+                "score": 1,
+                "track_metadata": {
+                    "artist_name": "Portishead",
+                    "track_name": "Roads",
+                    "mbid_mapping": {"artists": artists},
+                },
+            }
+        ],
+        "total_count": 1,
+        "offset": 0,
+    }
+    (rows, _), _ = run(answer(payload), "loves", "someone", 1)
+    assert [row["first_artist"] for row in rows] == [None]

@@ -62,7 +62,7 @@ class LovedImports:
                 state, error = "skipped", "Removed locally."
             else:
                 song = await self.catalog.match_loved(
-                    item["artist"], item["title"]
+                    item["artist"], item["title"], item["first_artist"]
                 )
                 if not self.repository.is_active(job):
                     return

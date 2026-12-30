@@ -1,4 +1,13 @@
-"""Listening-service errors that never carry URLs, bodies or tokens."""
+"""What every layer may know about the listening service: its errors,
+which never carry URLs, bodies or tokens, and where a user's profile is."""
+
+from urllib.parse import quote
+
+
+def profile_url(name):
+    """The ListenBrainz profile of a user."""
+    return f"https://listenbrainz.org/user/{quote(name, safe='')}/"
+
 
 MESSAGES = {
     "pending": "ListenBrainz could not be reached; retry scheduled.",

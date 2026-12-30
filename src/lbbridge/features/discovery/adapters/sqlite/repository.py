@@ -162,12 +162,12 @@ class MixRepository:
     def startup(self, refresh_interval):
         with self.database.transaction() as connection:
             # Adopt interval changes without postponing queued manual work or
-            # changing an existing outage retry deadline.
+            # the early retry of a failed refresh or source.
             connection.execute(
                 "UPDATE mixes SET next_attempt=updated+? "
                 "WHERE updated>0 AND running=0 AND error IS NULL "
-                "AND requested<=updated AND next_attempt>0",
-                (refresh_interval,),
+                "AND requested<=updated AND next_attempt>updated+?",
+                (refresh_interval, COOLDOWN),
             )
             connection.execute(
                 "UPDATE mixes SET running=0,next_attempt=?,"

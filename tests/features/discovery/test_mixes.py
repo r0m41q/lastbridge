@@ -116,6 +116,39 @@ def test_empty_jams_say_listenbrainz_needs_more_history(mix_service):
     assert weekly["songCount"] == 0 and "history" not in weekly["comment"]
 
 
+TROI = "https://listenbrainz.org/user/troi-bot/"
+
+
+def test_only_an_empty_daily_jams_says_to_follow_troi_bot(mix_service):
+    service, offer = mix_service
+    refresh(service)
+    assert f"troi-bot ({TROI})" in mix(service, "Daily Jams")["comment"]
+    assert "troi-bot" not in mix(service, "Weekly Jams")["comment"]
+    offer.jams("daily-jams", [pair(1)])
+    refresh(service)
+    assert "troi-bot" not in mix(service, "Daily Jams")["comment"]
+
+
+def test_mixes_page_explains_empty_jams_and_links_troi_bot(mix_service):
+    service, offer = mix_service
+    client, app = service[:2]
+    login(client)
+    refresh(service)
+    page = client.get("/mixes").text
+    assert page.count("enough of your listening history") == 3
+    assert f'<a href="{TROI}" rel="noreferrer">troi-bot</a>' in page
+    for kind in KINDS[:3]:
+        offer.jams(kind, [pair(1)])
+    refresh(service)
+    page = client.get("/mixes").text
+    assert "enough of your listening history" not in page
+    assert "troi-bot" not in page
+    # Without a link there is nothing to explain yet.
+    with app.state.services.database.transaction() as connection:
+        connection.execute("DELETE FROM mixes")
+    assert "troi-bot" not in client.get("/mixes").text
+
+
 def test_each_discovery_mix_takes_new_songs_from_its_source(mix_service):
     service, offer = mix_service
     services = service[1].state.services

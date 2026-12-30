@@ -8,6 +8,11 @@ def mbid(index):
     return str(UUID(int=index))
 
 
+def listed(pair):
+    """The first artist of a song scripted as (artist, title, first)."""
+    return {"first_artist": pair[2]} if len(pair) > 2 else {}
+
+
 def pairs(group, count, first=1):
     return [
         (f"{group} artist", f"{group} {i}")
@@ -43,6 +48,7 @@ class Offer:
                 "album": None,
                 "artist_mbids": [SIMILAR],
             }
+            | listed(self.names[recording])
             for recording in recordings
             if recording in self.names
         }
@@ -80,6 +86,7 @@ class Offer:
                 "artist": pair[0],
                 "album": None,
             }
+            | listed(pair)
             for pair in songs
         ]
 

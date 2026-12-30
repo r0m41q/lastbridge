@@ -1,10 +1,16 @@
-from lbbridge.features.discovery.domain.policy import POLICIES
+from lbbridge.features.discovery.domain.policy import (
+    FOLLOW,
+    NO_PLAYLIST,
+    POLICIES,
+    TROI_BOT,
+)
 from lbbridge.shared.dates import date
 
 
 def mixes_view(mixes, user):
     status = mixes.status(user["id"])
     items = mixes.playlists(user)
+    missing = mixes.without_playlist(user["id"])
     return {
         "cards": [
             {
@@ -12,12 +18,16 @@ def mixes_view(mixes, user):
                 "description": description,
                 "name": name,
                 "count": item["songCount"],
+                "missing": kind in missing,
             }
             for item, (kind, (name, description)) in zip(
                 items, POLICIES.items(), strict=True
             )
         ],
         "status": status,
+        "no_playlist": NO_PLAYLIST,
+        "follow": FOLLOW,
+        "troi_bot": TROI_BOT,
         "refresh_hours": mixes.refresh_interval // 3600,
         "inactive_days": mixes.inactive_ttl // 86400,
         "state": "refreshing"

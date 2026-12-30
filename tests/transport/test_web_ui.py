@@ -109,7 +109,12 @@ def test_pages_have_accessible_structure_and_current_navigation(
     "status,name,label,text",
     [
         ("unlinked", None, "Link ListenBrainz", "Link ListenBrainz before"),
-        ("linked", "listener", "Relink ListenBrainz", "<strong>listener"),
+        (
+            "linked",
+            "listener",
+            "Relink ListenBrainz",
+            ">listener</a></strong>",
+        ),
         ("relink", "listener", "Relink ListenBrainz", "access was revoked"),
     ],
 )

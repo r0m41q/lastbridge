@@ -591,7 +591,7 @@ def test_first_import_after_linking_saves_matches_without_sending_loves(
     fake_listenbrainz.default(
         "loves",
         lambda name, current: loves(
-            tracks[(current - 1) * 100 : current * 100], 2
+            tracks[(current - 1) * 100: current * 100], 2
         ),
     )
     documents = {
@@ -601,7 +601,7 @@ def test_first_import_after_linking_saves_matches_without_sending_loves(
         for number, (_, title) in enumerate(tracks)
     }
 
-    async def match(artist, title):
+    async def match(artist, title, first_artist=None):
         return documents[title]
 
     services.catalog.match_loved = match
@@ -619,6 +619,51 @@ def test_first_import_after_linking_saves_matches_without_sending_loves(
     }
     assert not rows(service, "love_outbox")
     assert {call.method for call in fake_listenbrainz.calls} == {"loves"}
+
+
+@pytest.fixture
+def duet(sync_service, monkeypatch):
+    """Song searches find one song that credits two artists separately."""
+    original = sync_service[2].fetch
+    credits = [{"name": name, "id": "UC_" + name} for name in ("Ann", "Bo")]
+
+    async def fetch(payload):
+        if payload.get("kinds") != ["songs"]:
+            return await original(payload)
+        return {"songs": [SONG | {"artists": credits}]}
+
+    monkeypatch.setattr(sync_service[2], "fetch", fetch)
+    services = sync_service[1].state.services
+    services.sync.control(uid(sync_service, "alice"), "pause")
+    return sync_service
+
+
+def test_a_love_by_several_artists_matches_their_song(duet, fake_listenbrainz):
+    services = duet[1].state.services
+    track = ("Ann & Bo", SONG["title"], "Ann")
+    fake_listenbrainz.default("loves", loves([track]))
+    import_steps(duet, 3)
+    _, counts, _, _ = services.sync.snapshot(uid(duet))
+    assert counts == {"matched": 1}
+    assert len(services.library.stars(uid(duet))) == 1
+
+
+def test_a_refresh_learns_the_artists_of_an_unmatched_love(
+    duet, fake_listenbrainz
+):
+    services = duet[1].state.services
+    track = ("Ann & Bo", SONG["title"])
+    # ListenBrainz has not identified the listen yet.
+    fake_listenbrainz.default("loves", loves([track]))
+    import_steps(duet, 3)
+    assert services.sync.snapshot(uid(duet))[1] == {"unmatched": 1}
+    fake_listenbrainz.default("loves", loves([(*track, "Ann")]))
+    services.sync.control(uid(duet), "refresh")
+    import_steps(duet, 2)
+    services.sync.control(uid(duet), "retry-matches")
+    due(duet)
+    import_steps(duet, 2)
+    assert services.sync.snapshot(uid(duet))[1] == {"matched": 1}
 
 
 def test_previously_removed_recording_is_not_imported_again(
@@ -873,7 +918,7 @@ def test_pause_or_unlike_during_matching_cannot_add_an_import(
     import_steps(service)
     song = app.state.services.catalog.song(SONG)
 
-    async def paused(artist, title):
+    async def paused(artist, title, first_artist=None):
         sync.control(uid(service), "pause")
         return song
 
@@ -883,7 +928,7 @@ def test_pause_or_unlike_during_matching_cannot_add_an_import(
     assert sync.snapshot(uid(service))[1] == {"pending": 1}
     sync.control(uid(service), "resume")
 
-    async def removed(artist, title):
+    async def removed(artist, title, first_artist=None):
         await app.state.services.library.change(
             uid(service), [(song["id"], "song")], False
         )
@@ -1049,7 +1094,7 @@ def test_background_import_bootstraps_existing_link_and_resumes_disk_cursor(
         "loves", lambda name, current: loves([("Missing", "No match")], 2)
     )
 
-    async def unavailable(self, artist, title):
+    async def unavailable(self, artist, title, first_artist=None):
         raise CatalogError()
 
     monkeypatch.setattr(CatalogService, "match_loved", unavailable)

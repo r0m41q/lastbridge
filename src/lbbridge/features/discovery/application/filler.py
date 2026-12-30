@@ -11,7 +11,9 @@ An empty mix shows each song as soon as it is matched. A mix with songs
 keeps them until its own refresh is finished, with 50 songs or no
 candidates left. When nothing matched although there were candidates, the
 previous songs stay: the audio provider may have been down. A source that
-ListenBrainz did not answer keeps its mix as it was.
+ListenBrainz did not answer keeps its mix as it was. After a temporary
+failure it is read again five minutes later, while the other mixes keep
+filling; if the refresh ends first, the next one is due then.
 """
 
 import asyncio
@@ -32,6 +34,7 @@ from lbbridge.features.discovery.application.ports import (
 )
 from lbbridge.features.discovery.domain.models import Known, TasteSample
 from lbbridge.features.discovery.domain.policy import (
+    COOLDOWN,
     DAY,
     DISCOVERY,
     JAMS,
@@ -83,13 +86,16 @@ class Mix:
 @dataclass
 class Refresh:
     job: dict
+    name: str  # the ListenBrainz user whose sources are read
     sample: TasteSample
-    known: Known | None  # read for discovery mixes only
     profile: dict
     snapshot: dict
     cache: dict
-    wanted: set  # cache keys of every candidate read in this refresh
-    complete: bool  # every source answered
+    known: Known | None = None  # read for discovery mixes only
+    wanted: set = field(default_factory=set)  # cache keys of candidates read
+    unread: set = field(default_factory=lambda: set(KINDS))  # no answer yet
+    retry: set = field(default_factory=set)  # unread kinds to read again
+    retry_at: float = math.inf
     mixes: deque = field(default_factory=deque)  # unfinished, in turn order
     lookups: int = 0
 
@@ -146,19 +152,33 @@ class Filler:
         claimed = await self.claim()
         if not self.refreshes:
             return claimed
+        await self.gate()
+        if not self.refreshes:  # reading a source again ended the last one
+            return True
         refresh, mix = self.refreshes[0], self.refreshes[0].mixes[0]
         self.refreshes.rotate(-1)
         refresh.mixes.rotate(-1)
-        await self.gate()
+        self.next_lookup = self.clock() + self.lookup_interval
         await self.lookup(refresh, mix)
         return True
 
     async def gate(self):
-        """Wait until the next song lookup may start."""
-        delay = self.next_lookup - self.clock()
-        if delay > 0:
-            await self.sleep(delay)
-        self.next_lookup = self.clock() + self.lookup_interval
+        """Wait until the next song lookup may start, reading failed
+        sources again as they fall due."""
+        while True:
+            await self.read_again()
+            now = self.clock()
+            if not self.refreshes or now >= self.next_lookup:
+                return
+            due = min(refresh.retry_at for refresh in self.refreshes)
+            await self.sleep(min(self.next_lookup, due) - now)
+
+    async def read_again(self):
+        for refresh in list(self.refreshes):
+            if refresh.retry_at <= self.clock():
+                await self.read(refresh, refresh.retry)
+                self.settle(refresh)
+                self.show(refresh)
 
     async def claim(self):
         job = self.store.claim(self.inactive_ttl)
@@ -175,10 +195,17 @@ class Filler:
             # The link changed since the claim; the store sees it too.
             self.store.failed(job)
             return
-        sample = self.store.local(user_id, target)
         profile = json.loads(job["profile"])
-        found, jams, known = await self.read(user_id, name, sample, profile)
-        if all(candidates is None for candidates in found.values()):
+        refresh = Refresh(
+            job,
+            name,
+            self.store.local(user_id, target),
+            {"jams": profile.get("jams", {})},
+            json.loads(job["snapshot"]),
+            profile.get("cache", {}),
+        )
+        await self.read(refresh, set(KINDS))
+        if refresh.unread == set(KINDS):
             logger.warning(
                 "Mix refresh unavailable user_id=%s; previous playlists "
                 "kept, retry in five minutes",
@@ -186,40 +213,20 @@ class Filler:
             )
             self.store.failed(job)
             return
-        snapshot = json.loads(job["snapshot"])
-        refresh = Refresh(
-            job,
-            sample,
-            known,
-            {"jams": jams},
-            snapshot,
-            profile.get("cache", {}),
-            {
-                cache_key(kind, candidate)
-                for kind, candidates in found.items()
-                for candidate in candidates or ()
-            },
-            None not in found.values(),
-        )
-        for kind, candidates in found.items():
-            if candidates is not None:
-                mix = Mix(
-                    kind,
-                    [tuple(candidate) for candidate in candidates],
-                    not snapshot.get(kind),
-                )
-                refresh.mixes.append(mix)
         self.settle(refresh)
         if not refresh.mixes:
             self.complete(refresh)
         elif self.store.progress(*self.state(refresh)):
             self.refreshes.appendleft(refresh)
 
-    async def read(self, user_id, name, sample, profile):
-        """Each mix's candidates, or None where ListenBrainz did not answer;
-        the playlists behind the jams; and the songs the user knows."""
+    async def read(self, refresh, kinds):
+        """Read these mixes' sources and queue the candidates of each that
+        answered. A mix whose source did not keeps its songs; after a
+        temporary failure its source is due again in five minutes."""
+        user_id, name = refresh.job["user_id"], refresh.name
+        again = set()
 
-        async def attempt(source, reader):
+        async def attempt(source, reader, affected=()):
             try:
                 return await reader()
             except ListenError as failure:
@@ -231,41 +238,78 @@ class Filler:
                     failure.state,
                     failure.code,
                 )
+                if failure.state == "pending":
+                    again.update(affected or {source})
                 return None
 
-        found = dict.fromkeys(KINDS)
-        previous = profile.get("jams", {})
-        jams = await attempt(
-            "jams", lambda: sources.jams(self.listens, name, previous)
-        )
-        if jams is not None:
-            for kind in JAMS:
-                found[kind] = jams.get(kind, {"tracks": []})["tracks"]
-        known = await attempt(
-            "known", lambda: sources.known_songs(self.listens, name, sample)
-        )
-        if known is not None:
-            found["recommended"] = await attempt(
-                "recommended",
-                lambda: sources.recommended(self.listens, name, known),
+        found = {}
+        if kinds & set(JAMS):
+            jams = await attempt(
+                "jams",
+                lambda: sources.jams(
+                    self.listens, name, refresh.profile["jams"]
+                ),
+                JAMS,
             )
-            token = await attempt("token", lambda: self.auth.bearer(user_id))
-            if token is not None:
-                found["similar-artists"] = await attempt(
-                    "similar-artists",
-                    lambda: sources.similar_artists(
-                        self.listens, name, token, known
+            if jams is not None:
+                refresh.profile["jams"] = jams
+                for kind in JAMS:
+                    found[kind] = jams.get(kind, {"tracks": []})["tracks"]
+        if kinds & set(DISCOVERY) and refresh.known is None:
+            refresh.known = await attempt(
+                "known",
+                lambda: sources.known_songs(
+                    self.listens, name, refresh.sample
+                ),
+                kinds & set(DISCOVERY),
+            )
+        known = refresh.known
+        if known is not None:
+            if "recommended" in kinds:
+                found["recommended"] = await attempt(
+                    "recommended",
+                    lambda: sources.recommended(self.listens, name, known),
+                )
+            if "similar-artists" in kinds:
+                token = await attempt(
+                    "token",
+                    lambda: self.auth.bearer(user_id),
+                    {"similar-artists"},
+                )
+                if token is not None:
+                    found["similar-artists"] = await attempt(
+                        "similar-artists",
+                        lambda: sources.similar_artists(
+                            self.listens, name, token, known
+                        ),
+                    )
+            if "similar-listeners" in kinds:
+                found["similar-listeners"] = await attempt(
+                    "similar-listeners",
+                    lambda: sources.similar_listeners(
+                        self.listens, name, known
                     ),
                 )
-            found["similar-listeners"] = await attempt(
-                "similar-listeners",
-                lambda: sources.similar_listeners(self.listens, name, known),
+            if "fresh-releases" in kinds:
+                found["fresh-releases"] = await attempt(
+                    "fresh-releases",
+                    lambda: sources.fresh_releases(self.listens, name),
+                )
+
+        for kind, candidates in found.items():
+            if candidates is None:
+                continue
+            refresh.unread.discard(kind)
+            refresh.wanted.update(cache_key(kind, c) for c in candidates)
+            refresh.mixes.append(
+                Mix(
+                    kind,
+                    [tuple(candidate) for candidate in candidates],
+                    not refresh.snapshot.get(kind),
+                )
             )
-            found["fresh-releases"] = await attempt(
-                "fresh-releases",
-                lambda: sources.fresh_releases(self.listens, name),
-            )
-        return found, previous if jams is None else jams, known
+        refresh.retry = again
+        refresh.retry_at = self.clock() + COOLDOWN if again else math.inf
 
     async def lookup(self, refresh, mix):
         candidate = mix.candidates[mix.position]
@@ -282,6 +326,10 @@ class Filler:
             ]
             self.take(refresh, mix, songs)
         self.settle(refresh)
+        self.show(refresh)
+
+    def show(self, refresh):
+        """Keep what a running refresh has, or finish it."""
         if not refresh.mixes:
             self.refreshes.remove(refresh)
             self.complete(refresh)
@@ -337,12 +385,14 @@ class Filler:
 
     def complete(self, refresh):
         """Publish a finished refresh; the next one is due after the refresh
-        interval. Matches of songs no longer offered are forgotten, unless
-        a source did not answer and may offer them again."""
+        interval, or in five minutes while a source is still failing.
+        Matches of songs no longer offered are forgotten, unless a source
+        did not answer and may offer them again."""
         cache = refresh.cache
-        if refresh.complete:
+        if not refresh.unread:
             cache = {k: v for k, v in cache.items() if k in refresh.wanted}
-        self.store.publish(*self.state(refresh, cache), self.refresh_interval)
+        interval = COOLDOWN if refresh.retry else self.refresh_interval
+        self.store.publish(*self.state(refresh, cache), interval)
         logger.info(
             "Mix refresh finished user_id=%s lookups=%s %s",
             refresh.job["user_id"],

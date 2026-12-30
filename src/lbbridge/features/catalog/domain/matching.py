@@ -7,10 +7,10 @@ from lbbridge.shared.errors import ProviderError
 from lbbridge.shared.recordings import normalize, normalize_title
 
 
-def match_recording(
-    recording: Recording, candidates: list[Candidate]
-) -> Candidate:
-    """Fail closed on ambiguous versions; never strip live/remix qualifiers."""
+def credited(
+    recording: Recording, artist: str, candidates: list[Candidate]
+) -> dict[str, Candidate]:
+    """The candidates that are this recording and credit the artist."""
     matches = {}
     for candidate in candidates:
         if not candidate.catalog_audio:
@@ -19,8 +19,8 @@ def match_recording(
             recording.title
         ):
             continue
-        if normalize(recording.artist) not in {
-            normalize(artist) for artist in candidate.artists
+        if normalize(artist) not in {
+            normalize(credit) for credit in candidate.artists
         }:
             continue
         if recording.album and normalize(candidate.album or "") != normalize(
@@ -33,6 +33,20 @@ def match_recording(
         ):
             continue
         matches[candidate.source_id] = candidate
+    return matches
+
+
+def match_recording(
+    recording: Recording, candidates: list[Candidate]
+) -> Candidate:
+    """Fail closed on ambiguous versions; never strip live/remix qualifiers.
+
+    Only when no candidate credits the whole artist credit does one
+    crediting the first listed artist match.
+    """
+    matches = credited(recording, recording.artist, candidates)
+    if not matches and recording.first_artist:
+        matches = credited(recording, recording.first_artist, candidates)
     if not matches:
         raise ProviderError("no_match")
     if len(matches) > 1:

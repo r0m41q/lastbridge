@@ -47,6 +47,7 @@ def assert_listenbrainz_schema(store):
             "checked",
         } == columns(connection, "listen_recordings")
         assert {"sent_msid", "album"} <= columns(connection, "love_outbox")
+        assert "first_artist" in columns(connection, "loved_items")
         assert {
             "source",
             "info",

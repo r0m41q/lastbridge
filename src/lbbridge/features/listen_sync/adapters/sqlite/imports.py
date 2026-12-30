@@ -50,10 +50,14 @@ class ImportRepository:
                     "AND recording_key=?",
                     (user_id, key),
                 ).fetchone()
+                # A later read may know the artists of an earlier love.
                 connection.execute(
-                    "INSERT OR IGNORE INTO loved_items(user_id,target,"
-                    "recording_key,artist,title,state) "
-                    "VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO loved_items(user_id,target,"
+                    "recording_key,artist,title,state,first_artist) "
+                    "VALUES(?,?,?,?,?,?,?) "
+                    "ON CONFLICT(user_id,target,recording_key) DO UPDATE "
+                    "SET first_artist="
+                    "COALESCE(excluded.first_artist,first_artist)",
                     (
                         user_id,
                         target,
@@ -61,6 +65,7 @@ class ImportRepository:
                         artist,
                         title,
                         "skipped" if removed else "pending",
+                        row["first_artist"],
                     ),
                 )
             connection.execute(
