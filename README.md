@@ -26,6 +26,13 @@ Edit `.env`:
 - Register an application at [MetaBrainz](https://metabrainz.org/profile/applications) with the callback URL `<LBBRIDGE_PUBLIC_URL>/listenbrainz/callback`. Add its client ID and secret as `LBBRIDGE_METABRAINZ_CLIENT_ID` and `LBBRIDGE_METABRAINZ_CLIENT_SECRET`.
 - For access from other devices, set `LBBRIDGE_HOST=0.0.0.0`.
 
+On Linux, create the storage folders first and give them to the container's user:
+
+```sh
+mkdir -p data/saved/audio
+sudo chown -R 10001:10001 data
+```
+
 Start the server and create your administrator account:
 
 ```sh
@@ -50,7 +57,7 @@ Audio providers, format, and cache limits are also in **Administration**. The fi
 
 ## Storage and Jellyfin
 
-Storage defaults to `./data`. To use separate disks, set `LBBRIDGE_DATA_DIR_HOST` for the database and cache, and `LBBRIDGE_SAVED_AUDIO_DIR_HOST` for saved music. Both directories must be writable by the container's user, UID `10001`.
+Storage defaults to `./data`. To use separate disks, set `LBBRIDGE_DATA_DIR_HOST` for the database and cache, and `LBBRIDGE_SAVED_AUDIO_DIR_HOST` for saved music. Both directories must be writable by the container's user, UID `10001`, and the data directory needs a `saved/audio` folder inside. Create them before the first start.
 
 Point Jellyfin at the saved music directory; lbbridge writes audio tags, album covers, and lyrics there. Use **Saved file** in Saved library to repair tags and fill missing artwork or lyrics without downloading again. Optional scan notifications are configured in [.env.example](.env.example).
 
