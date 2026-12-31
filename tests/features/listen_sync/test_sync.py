@@ -591,7 +591,7 @@ def test_first_import_after_linking_saves_matches_without_sending_loves(
     fake_listenbrainz.default(
         "loves",
         lambda name, current: loves(
-            tracks[(current - 1) * 100: current * 100], 2
+            tracks[(current - 1) * 100 : current * 100], 2
         ),
     )
     documents = {
